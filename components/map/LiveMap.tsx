@@ -631,7 +631,16 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
       follow card with it. The controls were not missing, they were behind the
       navigation.
     */
-    <div className="relative h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] w-full md:h-dvh">
+    <div
+      /*
+        While a journey is on, the active-trip bar is pinned over the bottom
+        of the map, and everything the map keeps down there was underneath
+        it: the zoom buttons, the locate button, the key, the follow card.
+        The map is told how much room that bar needs and moves its own
+        furniture up, rather than each piece guessing.
+      */
+      style={{ '--map-chrome-bottom': activeTrip ? '4.25rem' : '0px' } as React.CSSProperties}
+      className="relative h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] w-full md:h-dvh">
       {/* size-full, not absolute: maplibre-gl.css forces position:relative on .maplibregl-map. */}
       <div
         ref={containerRef}
@@ -686,7 +695,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
       <MapLegend routes={activeRoutes} showStations={showStations} />
 
       {following ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-6 z-10 flex justify-center px-4">
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(1.5rem+var(--map-chrome-bottom,0px))] z-10 flex justify-center px-4">
           <div className="pointer-events-auto w-full max-w-sm rounded-2xl p-3 text-small surface">
             {followed ? (
               <FollowCard
@@ -719,7 +728,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
       ) : null}
 
       {error && !vehicles ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-6 z-10 flex justify-center px-4">
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(1.5rem+var(--map-chrome-bottom,0px))] z-10 flex justify-center px-4">
           <p className="pointer-events-auto max-w-xs rounded-2xl px-4 py-3 text-center text-small surface">
             <span className="block font-semibold">GO real-time data is temporarily unavailable.</span>
             <span className="mt-1 block text-muted">
@@ -732,7 +741,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
       ) : null}
 
       {vehicles && visible.length === 0 ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-6 z-10 flex justify-center px-4">
+        <div className="pointer-events-none absolute inset-x-0 bottom-[calc(1.5rem+var(--map-chrome-bottom,0px))] z-10 flex justify-center px-4">
           <p className="pointer-events-auto rounded-full px-4 py-2 text-center text-small text-muted surface">
             {vehicles.length === 0
               ? 'No vehicles are reporting positions right now.'
@@ -905,7 +914,7 @@ function MapLegend({
   const { trip } = useActiveTrip();
 
   return (
-    <div className="pointer-events-none absolute bottom-24 left-3 z-10 flex flex-col items-start gap-1.5">
+    <div className="pointer-events-none absolute bottom-[calc(6rem+var(--map-chrome-bottom,0px))] left-3 z-10 flex flex-col items-start gap-1.5">
       {open ? (
         <div className="pointer-events-auto max-h-[46vh] w-[200px] overflow-y-auto rounded-2xl p-3 surface">
           <p className="pb-2 text-micro font-bold tracking-wide text-faint uppercase">On this map</p>

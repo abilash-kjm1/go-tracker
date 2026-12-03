@@ -773,6 +773,12 @@ body {
 .maplibregl-ctrl-bottom-left,
 .maplibregl-ctrl-bottom-right {
   z-index: 5;
+  /* Lifted clear of the active-trip bar when one is pinned over the map; the
+     map sets --map-chrome-bottom to the room that bar needs. Zoom, locate and
+     the attribution were all sitting underneath it. MapLibre's own stylesheet
+     is loaded after this one and pins these to the bottom, so the override
+     has to say so out loud — as the other overrides here already do. */
+  bottom: var(--map-chrome-bottom, 0px) !important;
 }
 
 /* A filter row that scrolls sideways should look like it does. Without this a

@@ -33,12 +33,31 @@ export interface ActiveTrip {
   arrivalTime?: string;
 }
 
+/** Grace after the scheduled arrival before a journey is treated as over. */
+const OVER_AFTER_MS = 90 * 60_000;
+
 function read(): ActiveTrip | null {
   try {
     const raw = localStorage.getItem(KEY);
     if (!raw) return null;
     const trip = JSON.parse(raw) as ActiveTrip;
-    // A trip from an earlier day is never the one you are on now.
+
+    /*
+      When a journey is finished with.
+
+      arrivalTime was stored for exactly this — its own comment says "used to
+      retire the trip once it is clearly over" — and then nothing read it. The
+      only test was eighteen hours from the start, so a trip taken at nine in
+      the morning was still "on" at eleven at night: you would plan Burlington
+      to Niagara Falls in the afternoon and the bar would still be saying "On
+      your way to Burlington" about the morning's journey. An hour and a half
+      past the scheduled arrival is late enough for any delay and early enough
+      to stop haunting the day.
+    */
+    const arrival = trip.arrivalTime ? Date.parse(trip.arrivalTime) : Number.NaN;
+    if (Number.isFinite(arrival) && Date.now() - arrival > OVER_AFTER_MS) return null;
+
+    // A journey with no arrival time still cannot outlast the day.
     if (Date.now() - trip.startedAt > 18 * 60 * 60 * 1000) return null;
     return trip;
   } catch {

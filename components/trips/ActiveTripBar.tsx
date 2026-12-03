@@ -10,6 +10,8 @@ import type { TripDetail } from '@/lib/transit/types';
  * A bar pinned above the tab bar while a journey is on. It is how a rider finds
  * their train again after wandering off to the map or a station page.
  */
+const tidy = (name: string) => name.replace(/\s+GO(\s+Bus)?$/i, '');
+
 export function ActiveTripBar() {
   const { trip } = useActiveTrip();
   const pathname = usePathname();
@@ -43,9 +45,12 @@ export function ActiveTripBar() {
           <span className="block truncate text-small font-bold">
             {stopsLeft != null
               ? stopsLeft === 0
-                ? `Getting off at ${trip.destinationName.replace(/\s+GO$/i, '')}`
-                : `${stopsLeft} stop${stopsLeft === 1 ? '' : 's'} to ${trip.destinationName.replace(/\s+GO$/i, '')}`
-              : `On your way to ${trip.destinationName.replace(/\s+GO$/i, '')}`}
+                ? `Getting off at ${tidy(trip.destinationName)}`
+                : `${stopsLeft} stop${stopsLeft === 1 ? '' : 's'} to ${tidy(trip.destinationName)}`
+              : /* Before anything is tracking, name both ends. "On your way to
+                   Burlington" could be any journey ending there, including one
+                   finished hours ago; the pair says which. */
+                `${tidy(trip.originName)} → ${tidy(trip.destinationName)}`}
           </span>
           <span className="block truncate text-mini text-white/70">
             {nextStop ? `Next stop ${nextStop}` : 'Waiting for a live position'}
