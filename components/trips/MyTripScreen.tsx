@@ -19,6 +19,11 @@ const tidy = (name: string) => name.replace(/\s+GO(\s+Bus)?$/i, '');
  * The screen to keep open while travelling: how many stops until you get off,
  * when you arrive, and the alerts that will tell you. One active journey only.
  */
+/** "14 min", "2 h" — a length of time, where formatAge gives "14 min ago". */
+function sinceLabel(iso: string | undefined, now: number): string {
+  return formatAge(iso, now).replace(/\s*ago$/, '');
+}
+
 /**
  * How long until the rider gets off.
  *
@@ -225,7 +230,7 @@ export function MyTripScreen() {
             <span aria-hidden>!</span>
             <span>
               {positionLost
-                ? `This ${detail?.vehicleType === 'bus' ? 'bus' : 'train'} has not reported its position for ${formatAge(positionAt, now)}. Treat the count below as a guess until it does.`
+                ? `This ${detail?.vehicleType === 'bus' ? 'bus' : 'train'} has not reported its position in ${sinceLabel(positionAt, now)}. Treat the count beside it as a guess until it does.`
                 : `Position last reported ${formatAge(positionAt, now)} — the countdown may be behind.`}
             </span>
           </p>
