@@ -2,6 +2,7 @@
 
 import clsx from 'clsx';
 import { useState } from 'react';
+import { VehicleWord, vehicleWord } from '@/components/ui/primitives';
 import { distanceKm, progressAlongLeg } from '@/lib/transit/geo';
 import { formatAge, formatClock } from '@/lib/transit/time';
 import type { TripDetail, TripStopTime } from '@/lib/transit/types';
@@ -137,6 +138,7 @@ export function JourneyLine({
                   armed={armedStopIds?.has(stop.stopId) ?? false}
                   onToggleAlert={onToggleAlert}
                   tripNumber={trip.tripNumber}
+                  vehicleType={trip.vehicleType}
                 />
               );
             })}
@@ -266,7 +268,8 @@ function NowPanel({
               {trip.express ? <span className="ml-1.5 text-[var(--color-warn-500)]">Express</span> : null}
             </p>
             <p className="text-tiny text-muted">
-              Train {trip.tripNumber} to {tidy(trip.destination ?? '')}
+              {VehicleWord(trip.vehicleType)} {trip.tripNumber} to{' '}
+              {tidy(trip.destination ?? '')}
             </p>
           </div>
         </div>
@@ -331,7 +334,11 @@ function NowPanel({
             className="live-dot absolute top-1/2 z-10 grid size-9 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-xl text-white shadow-lg ring-4 ring-[var(--bg-elevated)]"
             style={{ left: `${Math.max(4, Math.min(96, pct))}%`, background: color, transition: 'left 20s linear' }}
             role="img"
-            aria-label={atStation ? `Train is at ${fromName}` : `Train is ${pct}% of the way to ${toName}`}
+            aria-label={
+              atStation
+                ? `${VehicleWord(trip.vehicleType)} is at ${fromName}`
+                : `${VehicleWord(trip.vehicleType)} is ${pct}% of the way to ${toName}`
+            }
           >
             <TrainIcon className="size-5" />
           </span>
@@ -410,6 +417,7 @@ function StopRow({
   armed,
   onToggleAlert,
   tripNumber,
+  vehicleType,
 }: {
   stop: TripStopTime;
   index: number;
@@ -420,6 +428,7 @@ function StopRow({
   progress: number | null;
   minutes: number | null;
   armed: boolean;
+  vehicleType?: TripDetail['vehicleType'];
   onToggleAlert?: (
     stopId: string,
     stopName: string,
@@ -518,7 +527,7 @@ function StopRow({
                 className="rounded-full px-2 py-0.5 text-micro font-bold tracking-wide text-white uppercase"
                 style={{ background: color }}
               >
-                Train is here
+                {VehicleWord(vehicleType)} is here
               </span>
             ) : null}
             {next ? (
@@ -562,7 +571,9 @@ function StopRow({
               }
               aria-pressed={armed}
               aria-label={
-                armed ? `Stop alerting me at ${tidy(stop.stopName)}` : `Alert me when the train reaches ${tidy(stop.stopName)}`
+                armed
+                  ? `Stop alerting me at ${tidy(stop.stopName)}`
+                  : `Alert me when the ${vehicleWord(vehicleType)} reaches ${tidy(stop.stopName)}`
               }
               className={clsx(
                 'grid size-9 shrink-0 place-items-center rounded-full border transition-colors',

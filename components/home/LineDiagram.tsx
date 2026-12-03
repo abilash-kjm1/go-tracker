@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { Fragment, useMemo } from 'react';
-import { badgeColors } from '@/components/ui/primitives';
+import { VehicleWord, badgeColors } from '@/components/ui/primitives';
 import { progressAlongLeg } from '@/lib/transit/geo';
 import type { LiveVehicle } from '@/lib/transit/types';
 
@@ -224,7 +224,7 @@ function TrainRow({
 
       <span className="min-w-0 flex-1">
         <span className="tabular block text-small leading-tight font-bold">
-          {vehicle.tripNumber ?? 'Train'}
+          {vehicle.tripNumber ?? VehicleWord(vehicle.vehicleType)}
         </span>
         <span className="block truncate text-mini text-muted">
           {stopped && atStopName

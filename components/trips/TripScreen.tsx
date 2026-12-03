@@ -12,6 +12,7 @@ import {
   RouteBadge,
   Skeleton,
   StarButton,
+  vehicleWord,
 } from '@/components/ui/primitives';
 import dynamic from 'next/dynamic';
 import { JourneyLine } from './JourneyLine';
@@ -170,7 +171,7 @@ export function TripScreen({ tripId }: { tripId: string }) {
         </div>
       ) : null}
 
-      <StopAlertBar state={stopAlerts} />
+      <StopAlertBar state={stopAlerts} vehicleType={trip.vehicleType} />
 
       <JourneyLine
         trip={trip}
@@ -190,12 +191,18 @@ export function TripScreen({ tripId }: { tripId: string }) {
  * Explains the state of arrival alerts for this trip: how many are set, whether
  * the browser will allow a notification, and what iOS needs before it will.
  */
-function StopAlertBar({ state }: { state: ReturnType<typeof useStopAlerts> }) {
+function StopAlertBar({
+  state,
+  vehicleType,
+}: {
+  state: ReturnType<typeof useStopAlerts>;
+  vehicleType?: 'bus' | 'train' | 'unknown';
+}) {
   const { armedCount, pageOnlyCount, permission, request, installed, clearTrip } = state;
   if (armedCount === 0) {
     return (
       <p className="mt-3 rounded-2xl border px-4 py-3 text-small text-muted hairline bg-[var(--bg-elevated)]">
-        Tap the bell beside a stop to be told when this train reaches it.
+        Tap the bell beside a stop to be told when this {vehicleWord(vehicleType)} reaches it.
       </p>
     );
   }
@@ -285,7 +292,9 @@ function TripAlerts({ trip, alerts }: { trip: TripDetail; alerts: TransitAlert[]
 
       {reason ? (
         <div className="rounded-2xl border px-4 py-3 text-small hairline bg-warn-500/10">
-          <p className="font-semibold text-warn-500">Reported on this train</p>
+          <p className="font-semibold text-warn-500">
+            Reported on this {vehicleWord(trip.vehicleType)}
+          </p>
           <p className="mt-0.5 text-muted">{reason}</p>
         </div>
       ) : null}

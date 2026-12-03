@@ -6,7 +6,7 @@ import { SearchIcon, SearchOverlay } from '@/components/search/SearchOverlay';
 import { PlannerForm, PlannerResults, useTripPlanner } from '@/components/plan/TripPlanner';
 import { StationSummaryCard } from '@/components/stations/StationSummaryCard';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
-import { ModeIcon, Skeleton, badgeColors } from '@/components/ui/primitives';
+import { ModeIcon, Skeleton, VehicleWord, badgeColors, vehicleWord } from '@/components/ui/primitives';
 import { useFavorites, useRecentStops } from '@/lib/client/favorites';
 import { useNearbyStops } from '@/lib/client/useNearby';
 import { useTransit } from '@/lib/client/useTransit';
@@ -556,7 +556,7 @@ function TrainRowItem({ vehicle: v, route }: { vehicle: LiveVehicle; route?: Tra
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-ui font-semibold">
-              {dest ? `to ${dest}` : (route?.name ?? 'Train')}
+              {dest ? `to ${dest}` : (route?.name ?? VehicleWord(v.vehicleType))}
               {v.tripNumber ? (
                 <span className="ml-1.5 text-tiny font-medium text-faint">#{v.tripNumber}</span>
               ) : null}
@@ -585,7 +585,7 @@ function TrainRowItem({ vehicle: v, route }: { vehicle: LiveVehicle; route?: Tra
         {v.tripId ? (
           <Link
             href={`/map?trip=${encodeURIComponent(v.tripId)}`}
-            aria-label="Show this train on the map"
+            aria-label={`Show this ${vehicleWord(v.vehicleType)} on the map`}
             className="grid w-11 shrink-0 place-items-center border-l text-[var(--accent-ink)] hairline"
           >
             <MapGlyph />

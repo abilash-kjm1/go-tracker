@@ -9,7 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { basemapBackground, basemapStyleUrl, GTHA_BOUNDS, GTHA_CENTER } from './mapStyle';
 import { VehicleSheet } from '@/components/vehicles/VehicleSheet';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
-import { ModeIcon, readableOn } from '@/components/ui/primitives';
+import { ModeIcon, readableOn, vehicleWord } from '@/components/ui/primitives';
 import { useActiveTrip } from '@/lib/client/activeTrip';
 import { useTheme } from '@/lib/client/theme';
 import { useTransit } from '@/lib/client/useTransit';
@@ -839,7 +839,7 @@ function FollowCard({
           onClick={onRecentre}
           className="w-full rounded-full bg-[var(--accent)] px-3 py-2 text-small font-semibold text-[var(--accent-fg)]"
         >
-          Re-centre on this train
+          Re-centre on this {vehicleWord(vehicle.vehicleType)}
         </button>
       ) : null}
     </div>

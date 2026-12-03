@@ -426,10 +426,15 @@ async function serviceLabel(tripNumber: string): Promise<string> {
     const found = await findTrip(tripNumber);
     const route = found ? await getRoute(found.trip.r) : null;
     if (route?.code) return `${route.code} ${tripNumber}`;
+    // No code, but the timetable still knows what kind of thing it is.
+    if (route?.type === 'bus') return `bus ${tripNumber}`;
+    if (route?.type === 'train') return `train ${tripNumber}`;
   } catch {
-    // The number on its own is still enough to identify the train.
+    // The number on its own is still enough to identify the service.
   }
-  return `train ${tripNumber}`;
+  // GO runs more buses than trains, and this used to tell every bus rider
+  // their "train" was on its way in.
+  return `service ${tripNumber}`;
 }
 
 /** Departure time as a rider reads it, in Toronto. */

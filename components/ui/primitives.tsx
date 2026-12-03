@@ -302,3 +302,22 @@ export function StarButton({
     </button>
   );
 }
+
+/**
+ * What to call the thing the rider is on.
+ *
+ * Half the app said "train" whatever it was following, so somebody on the 12
+ * to Niagara Falls read "Tap the bell beside a stop to be told when this
+ * train reaches it", saw "Train 12841 to Niagara Falls" under a bus icon,
+ * and — worst of the lot — got a push notification saying "train 12841 is on
+ * its way in". GO runs more buses than trains.
+ */
+export function vehicleWord(type: VehicleType | undefined): string {
+  return type === 'bus' ? 'bus' : type === 'train' ? 'train' : 'service';
+}
+
+/** The same word to start a sentence with. */
+export function VehicleWord(type: VehicleType | undefined): string {
+  const word = vehicleWord(type);
+  return word[0].toUpperCase() + word.slice(1);
+}
