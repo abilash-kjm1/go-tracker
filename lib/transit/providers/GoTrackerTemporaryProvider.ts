@@ -521,6 +521,7 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
         arrivalTime: arrivalAt?.toISOString(),
         arrivalEstimated: arrivalEstimated?.toISOString(),
         arrivalStopName: destinationStop?.name ?? undefined,
+        arrivalStopId: destinationStop?.id ?? undefined,
         durationMinutes: arrivalAt
           ? Math.max(1, Math.round((arrivalAt.getTime() - scheduledAt.getTime()) / 60_000))
           : undefined,

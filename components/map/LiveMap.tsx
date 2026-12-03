@@ -622,7 +622,16 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
   // ---- chrome ------------------------------------------------------------
 
   return (
-    <div className="relative h-[calc(100dvh-4rem)] w-full md:h-dvh">
+    /*
+      The map stops where the tab bar starts.
+
+      It used to be 100dvh minus 4rem, but the tab bar is 4rem *plus* the home
+      indicator, so on any iPhone with one the map ran about 34px underneath
+      it — taking the zoom buttons, the locate button and the bottom of the
+      follow card with it. The controls were not missing, they were behind the
+      navigation.
+    */
+    <div className="relative h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] w-full md:h-dvh">
       {/* size-full, not absolute: maplibre-gl.css forces position:relative on .maplibregl-map. */}
       <div
         ref={containerRef}

@@ -689,6 +689,7 @@ async function toLeg(match: LegMatch, planningAhead: boolean): Promise<Departure
     arrivalTime: arrivalAt.toISOString(),
     arrivalEstimated: arrivalEstimated.toISOString(),
     arrivalStopName: alightStop?.name,
+    arrivalStopId: alightStop?.id ?? match.alightStopId,
     durationMinutes: Math.max(1, Math.round((match.arriveAt - match.departAt) / 60_000)),
     delaySeconds,
     platform: live?.platform,

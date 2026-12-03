@@ -1,11 +1,13 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { JourneyLine } from './JourneyLine';
 import { EmptyState, Skeleton } from '@/components/ui/primitives';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { useActiveTrip, useWakeLock } from '@/lib/client/activeTrip';
+import { fixAgeMs, isStaleFix } from '@/lib/transit/liveness';
+import { formatAge } from '@/lib/transit/time';
 import { useStopAlertWatcher, useStopAlerts } from '@/lib/client/stopAlerts';
 import { useTicker, useTransit } from '@/lib/client/useTransit';
 import { formatClock } from '@/lib/transit/time';
@@ -17,15 +19,46 @@ const tidy = (name: string) => name.replace(/\s+GO(\s+Bus)?$/i, '');
  * The screen to keep open while travelling: how many stops until you get off,
  * when you arrive, and the alerts that will tell you. One active journey only.
  */
+/**
+ * How long until the rider gets off.
+ *
+ * Minutes are the right unit on board and nowhere else: a journey started
+ * the night before came out as "635 min", which is a number no one can read
+ * as ten and a half hours. Past an hour and a half it changes gear.
+ */
+function untilLabel(minutes: number): string {
+  if (minutes < 1) return 'now';
+  if (minutes < 90) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 24) return rest ? `${hours}h ${rest}m` : `${hours}h`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? 'tomorrow' : `in ${days} days`;
+}
+
 export function MyTripScreen() {
   const { trip, ready, end } = useActiveTrip();
   const [awake, setAwake] = useState(true);
   const wakeSupported = useWakeLock(awake);
   const now = useTicker(15_000);
 
-  // The leg you are on: the first whose alighting stop is still ahead.
+  /*
+    The leg you are on.
+
+    The comment here used to promise "the first whose alighting stop is still
+    ahead" and the code was a plain useState(0) that nothing ever advanced.
+    So a rider changing at Burlington watched the screen go on counting down
+    to a stop their bus had already reached, and the only way forward was a
+    "Show next leg" button they had no reason to think was required. The
+    screen followed the journey right up to the moment it mattered.
+
+    It advances itself now, and stops doing so the moment the rider steers:
+    looking back at a leg you have finished is a thing people do, and being
+    dragged forward again while you read is worse than not moving at all.
+  */
   const legs = trip?.legs ?? [];
   const [legIndex, setLegIndex] = useState(0);
+  const [steered, setSteered] = useState(false);
   const leg = legs[Math.min(legIndex, Math.max(0, legs.length - 1))];
 
   const { data: detail, meta, freshness, loading } = useTransit<TripDetail>(
@@ -35,6 +68,22 @@ export function MyTripScreen() {
 
   const stopAlerts = useStopAlerts(leg?.tripId);
   useStopAlertWatcher(detail ?? null, stopAlerts.alerts, stopAlerts.markFired);
+
+  // Done with this leg once the vehicle has actually left the stop the rider
+  // gets off at — `departed`, not `current`, so the screen does not move on
+  // while they are still standing up.
+  const alightStatus = detail?.stops.find((st) => st.stopId === leg?.alightStopId)?.status;
+  useEffect(() => {
+    if (steered || alightStatus !== 'departed') return;
+    setLegIndex((i) => Math.min(i + 1, legs.length - 1));
+  }, [steered, alightStatus, legs.length]);
+
+  // A new journey starts at its first leg, however the last one ended.
+  const tripId = trip?.id;
+  useEffect(() => {
+    setLegIndex(0);
+    setSteered(false);
+  }, [tripId]);
 
   if (ready && !trip) {
     return (
@@ -75,9 +124,37 @@ export function MyTripScreen() {
   const finalLeg = legIndex === legs.length - 1;
   const arrived = stopsLeft === 0 && alight?.status !== 'upcoming';
 
+  /*
+    How old the position behind all of this actually is.
+
+    "3 stops left" and "12 min" are worked out from where the vehicle last
+    reported, and the live dot above them was reading the age of the API
+    response rather than the age of the fix. On a bus that had gone quiet for
+    nine minutes the screen looked just as confident as one reporting every
+    twenty seconds, which is the whole of "the data is not accurate": the
+    numbers were not wrong so much as older than they appeared.
+  */
+  const positionAt = detail?.vehicle?.updatedAt;
+  const positionStale = Boolean(positionAt) && isStaleFix(positionAt, now);
+  const positionLost = Boolean(positionAt) && fixAgeMs(positionAt, now) > 10 * 60_000;
+
+  /*
+    Before the vehicle is running there is no "next" stop to count back from,
+    and the screen put a question mark in the place a number goes. The length
+    of the leg is known from the timetable whether anything is moving or not,
+    so it says that instead and labels it for what it is.
+  */
+  const boardIndex = stops.findIndex((st) => st.stopId === leg.boardStopId);
+  const legLength = boardIndex >= 0 && alightIndex > boardIndex ? alightIndex - boardIndex : null;
+  const counting = stopsLeft != null;
+  const count = stopsLeft ?? legLength;
+
   return (
     <div className="mx-auto w-full max-w-2xl px-4 pt-safe pb-28">
-      <header className="flex items-center justify-between gap-3 pt-6 pb-3">
+      {/* The signal hangs in this corner on every screen, and this header had
+          never been told: it ran End trip underneath the lamp, which left the
+          one control for stopping a journey reading "End tri". */}
+      <header className="pr-dangle clear-dangle flex items-center justify-between gap-3 pt-6 pb-3">
         <div className="min-w-0">
           <h1 className="truncate text-[26px] leading-tight font-semibold tracking-tight">My trip</h1>
           <p className="truncate text-small text-muted">
@@ -102,23 +179,34 @@ export function MyTripScreen() {
           <p className="text-mini font-bold tracking-[0.18em] text-white/60 uppercase">
             {finalLeg ? 'Get off at' : 'Change at'}
           </p>
-          <LiveIndicator freshness={freshness} updatedAt={meta?.updatedAt ?? null} compact />
+          {/* The age of the fix, not the age of the response. */}
+          <LiveIndicator
+            freshness={positionStale ? 'stale' : freshness}
+            updatedAt={positionAt ?? meta?.updatedAt ?? null}
+            compact
+          />
         </div>
         <p className="mt-1 truncate text-[26px] leading-tight font-bold">{tidy(leg.alightStopName)}</p>
 
         <div className="mt-4 flex items-end gap-5">
           <div>
             <p className="tabular text-[46px] leading-none font-black">
-              {stopsLeft ?? (loading ? '–' : '?')}
+              {loading && count == null ? '–' : (count ?? '–')}
             </p>
             <p className="mt-1 text-mini font-semibold tracking-wide text-white/60">
-              {stopsLeft === 1 ? 'stop to go' : 'stops to go'}
+              {counting
+                ? count === 1
+                  ? 'stop to go'
+                  : 'stops to go'
+                : count === 1
+                  ? 'stop on this leg'
+                  : 'stops on this leg'}
             </p>
           </div>
           <span aria-hidden className="mb-6 h-10 w-px bg-white/20" />
           <div>
             <p className="tabular text-[24px] leading-none font-bold">
-              {minutes != null ? `${minutes} min` : '—'}
+              {minutes != null ? untilLabel(minutes) : '—'}
             </p>
             <p className="mt-1 text-mini font-semibold tracking-wide text-white/60">
               {arriveAt ? formatClock(arriveAt) : 'no estimate yet'}
@@ -129,6 +217,17 @@ export function MyTripScreen() {
         {arrived ? (
           <p className="mt-4 rounded-xl bg-white/15 px-3 py-2 text-small font-bold">
             {finalLeg ? 'This is your stop.' : 'Change here for your next leg.'}
+          </p>
+        ) : null}
+
+        {positionStale ? (
+          <p className="mt-4 flex items-start gap-2 rounded-xl bg-[#ffd078]/20 px-3 py-2 text-small font-semibold text-[#ffe8b8]">
+            <span aria-hidden>!</span>
+            <span>
+              {positionLost
+                ? `This ${detail?.vehicleType === 'bus' ? 'bus' : 'train'} has not reported its position for ${formatAge(positionAt, now)}. Treat the count below as a guess until it does.`
+                : `Position last reported ${formatAge(positionAt, now)} — the countdown may be behind.`}
+            </span>
           </p>
         ) : null}
 
@@ -144,10 +243,13 @@ export function MyTripScreen() {
           {legs.length > 1 ? (
             <button
               type="button"
-              onClick={() => setLegIndex((i) => (i + 1) % legs.length)}
+              onClick={() => {
+                setSteered(true);
+                setLegIndex((i) => (i + 1) % legs.length);
+              }}
               className="rounded-full bg-white/15 px-3.5 py-2 text-tiny font-bold ring-1 ring-white/20"
             >
-              {finalLeg ? 'Show first leg' : 'Show next leg'}
+              {finalLeg ? 'Back to first leg' : 'Look at next leg'}
             </button>
           ) : null}
           {wakeSupported ? (

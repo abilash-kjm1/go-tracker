@@ -68,13 +68,19 @@ export function legsFromJourney(
   return journey.legs.flatMap((leg, i) => {
     if (!leg.tripId) return [];
     const next = journey.legs[i + 1];
+    // This leg's own arrival stop, which is the one on this trip. Falling
+    // back to the next leg's boarding stop is only right when the change
+    // happens at a single stop; across a site it names a place this vehicle
+    // never calls at, and then nothing downstream can find it.
+    const alightStopId = leg.arrivalStopId ?? (next ? next.stopId : destinationId);
+    const alightStopName = leg.arrivalStopName ?? (next ? next.stopName : destinationName);
     return [
       {
         tripId: leg.tripId,
         boardStopId: leg.stopId,
         boardStopName: leg.stopName,
-        alightStopId: next ? next.stopId : destinationId,
-        alightStopName: next ? next.stopName : destinationName,
+        alightStopId,
+        alightStopName,
       },
     ];
   });

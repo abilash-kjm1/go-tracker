@@ -111,6 +111,18 @@ export interface Departure {
   arrivalTime?: string;
   arrivalEstimated?: string;
   arrivalStopName?: string;
+  /**
+   * The stop this leg ends at.
+   *
+   * There was only a name here, so a journey's legs had to borrow the *next*
+   * leg's boarding stop as their own alighting stop. That is the same place
+   * for an ordinary change and a different one whenever the change crosses a
+   * site — Burlington GO's platforms and its bus loop are two stops — and the
+   * borrowed id was then not on this trip at all. Everything keyed on it went
+   * quiet: no stop count, no arrival estimate, no automatic alerts, and a
+   * journey that would not move on to its next leg.
+   */
+  arrivalStopId?: string;
   /** Journey length in minutes, from this stop to that arrival. */
   durationMinutes?: number;
 
