@@ -886,9 +886,8 @@ body {
 
 /*
  * A digit is a one-line window over a column of 0-9; moving the column by a
- * whole number of lines shows a different digit. Height is given twice on
- * purpose: `1lh` is exactly one line box, and the em value before it is the
- * fallback for anything that does not know the unit.
+ * whole number of lines shows a different digit. `1lh` is exactly one line
+ * box, so the window and the digits it frames can never disagree.
  */
 .roll {
   display: inline-flex;
@@ -904,7 +903,6 @@ body {
 }
 .roll-cell {
   display: inline-block;
-  height: 1.2em;
   height: 1lh;
   overflow: hidden;
 }
@@ -915,9 +913,23 @@ body {
 }
 .roll-digit {
   display: block;
-  height: 1.2em;
   height: 1lh;
   text-align: center;
+}
+
+/*
+ * The fallback has to be an @supports block, not a second height declaration
+ * above the `1lh` one. The minifier reads the project's browser targets,
+ * decides every one of them knows `lh`, and deletes the plain-em line as
+ * dead weight — which it is not. Safari only learned `lh` in 16.4, and
+ * without a height the window is not a window: the column is not clipped and
+ * all ten digits show at once, one under the other, in place of the number.
+ */
+@supports not (height: 1lh) {
+  .roll-cell,
+  .roll-digit {
+    height: 1.25em;
+  }
 }
 
 /*
