@@ -4,6 +4,7 @@ import clsx from 'clsx';
 import { PlatformAlertButton } from './PlatformAlertButton';
 import Link from 'next/link';
 import { ModeIcon, badgeColors } from '@/components/ui/primitives';
+import { Roll } from '@/components/ui/Roll';
 import { formatClockParts, formatCountdown } from '@/lib/transit/time';
 import { useTicker } from '@/lib/client/useTransit';
 import { directionColors, type Compass, type DirectionTone } from './directions';
@@ -295,7 +296,9 @@ export function DepartureCard({
                   : statusColor,
             }}
           >
-            {countdown}
+            {/* The number a rider is actually watching, so it is the one
+                that rolls rather than blinking to a new value. */}
+            <Roll value={countdown} />
           </span>
         ) : null}
       </span>

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useActiveTrip } from '@/lib/client/activeTrip';
 import { useTransit } from '@/lib/client/useTransit';
+import { Roll } from '@/components/ui/Roll';
 import type { TripDetail } from '@/lib/transit/types';
 
 /**
@@ -43,14 +44,23 @@ export function ActiveTripBar() {
         <span className="live-dot size-2 shrink-0 rounded-full bg-[#7dfab8]" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block truncate text-small font-bold">
-            {stopsLeft != null
-              ? stopsLeft === 0
-                ? `Getting off at ${tidy(trip.destinationName)}`
-                : `${stopsLeft} stop${stopsLeft === 1 ? '' : 's'} to ${tidy(trip.destinationName)}`
-              : /* Before anything is tracking, name both ends. "On your way to
-                   Burlington" could be any journey ending there, including one
-                   finished hours ago; the pair says which. */
-                `${tidy(trip.originName)} → ${tidy(trip.destinationName)}`}
+            {stopsLeft != null ? (
+              stopsLeft === 0 ? (
+                `Getting off at ${tidy(trip.destinationName)}`
+              ) : (
+                /* The count ticks down one stop at a time over a whole
+                   journey, so it rolls rather than switching. */
+                <>
+                  <Roll value={`${stopsLeft}`} /> stop{stopsLeft === 1 ? '' : 's'} to{' '}
+                  {tidy(trip.destinationName)}
+                </>
+              )
+            ) : (
+              /* Before anything is tracking, name both ends. "On your way to
+                 Burlington" could be any journey ending there, including one
+                 finished hours ago; the pair says which. */
+              `${tidy(trip.originName)} → ${tidy(trip.destinationName)}`
+            )}
           </span>
           <span className="block truncate text-mini text-white/70">
             {nextStop ? `Next stop ${nextStop}` : 'Waiting for a live position'}

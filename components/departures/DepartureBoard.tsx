@@ -2,13 +2,14 @@
 
 import clsx from 'clsx';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DepartureCard } from './DepartureCard';
 import { LeaveBy } from './LeaveBy';
 import { directionColors, groupByDirection } from './directions';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { EmptyState, ModeIcon, Segmented, Skeleton } from '@/components/ui/primitives';
 import { useTransit } from '@/lib/client/useTransit';
+import { useFlip } from '@/lib/client/useFlip';
 import { formatClock } from '@/lib/transit/time';
 import type { Departure, VehicleType } from '@/lib/transit/types';
 
@@ -28,6 +29,7 @@ export function DepartureBoard({
   /** Where this stop is, so the board can say when to set off for it. */
   origin?: { lat: number; lon: number } | null;
 }) {
+  const board = useRef<HTMLDivElement>(null);
   const [kind, setKind] = useState<BoardKind>('departures');
   const [mode, setMode] = useState<ModeFilter>('all');
 
@@ -63,6 +65,14 @@ export function DepartureBoard({
           rows[0].estimatedTime ?? rows[0].scheduledTime,
         )}${rows[0].platform ? `, ${rows[0].platform}` : ''}.`.replace(/\.\.$/, '.')
       : '';
+
+  /*
+    The board reshuffles itself every thirty seconds: a service departs and
+    everything under it moves up, a delay pushes one past another. Sliding
+    the rows keeps a card you are halfway through reading identifiable
+    through the change.
+  */
+  useFlip(board);
 
   return (
     <section className="space-y-3">
@@ -183,7 +193,10 @@ export function DepartureBoard({
         </div>
       ) : null}
 
-      <div className={clsx('grid gap-x-4 gap-y-5', groups.length > 1 && 'min-[680px]:grid-cols-2')}>
+      <div
+        ref={board}
+        className={clsx('grid gap-x-4 gap-y-5', groups.length > 1 && 'min-[680px]:grid-cols-2')}
+      >
         {groups.map((group) => {
           const colors = directionColors(group.tone);
           const active = group.key === resolvedKey;
@@ -223,6 +236,7 @@ export function DepartureBoard({
                 {group.departures.map((departure, index) => (
                   <li
                     key={departure.id}
+                    data-flip-key={departure.id}
                     className="animate-rise"
                     style={{ animationDelay: `${Math.min(index, 8) * 18}ms` }}
                   >

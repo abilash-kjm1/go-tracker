@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { VehicleWord, badgeColors } from '@/components/ui/primitives';
+import { Roll } from '@/components/ui/Roll';
 import { progressAlongLeg } from '@/lib/transit/geo';
 import { isStaleFix, markerMotion } from '@/lib/transit/liveness';
 import type { LiveVehicle } from '@/lib/transit/types';
@@ -174,7 +175,7 @@ export function LineDiagram({
           <span className="truncate">towards {tidy(headsign ?? stops.at(-1)?.name ?? '')}</span>
         </p>
         <p className="tabular shrink-0 text-tiny font-semibold" style={{ color: inkOf(color) }}>
-          {running} running
+          <Roll value={`${running}`} /> running
         </p>
       </div>
 

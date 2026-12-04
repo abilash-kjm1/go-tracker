@@ -881,3 +881,47 @@ body {
 .gt-marker[data-compact='true'][data-mode='bus'] {
   --gt-arrow-orbit: 11px;
 }
+
+/* --- rolling digits ------------------------------------------------------ */
+
+/*
+ * A digit is a one-line window over a column of 0-9; moving the column by a
+ * whole number of lines shows a different digit. Height is given twice on
+ * purpose: `1lh` is exactly one line box, and the em value before it is the
+ * fallback for anything that does not know the unit.
+ */
+.roll {
+  display: inline-flex;
+  vertical-align: bottom;
+}
+.roll-row {
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+}
+.roll-plain {
+  display: inline-block;
+  white-space: pre;
+}
+.roll-cell {
+  display: inline-block;
+  height: 1.2em;
+  height: 1lh;
+  overflow: hidden;
+}
+.roll-col {
+  display: flex;
+  flex-direction: column;
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.roll-digit {
+  display: block;
+  height: 1.2em;
+  height: 1lh;
+  text-align: center;
+}
+
+/*
+ * Reduced motion already has the global rule that collapses every duration,
+ * which lands the column on the right digit without travelling. Nothing more
+ * is needed here, and a `display: none` on the column would hide the number.
+ */
