@@ -235,6 +235,14 @@
     --platform-fg: #121a17;
     --platform-label: #3e4b44;
 
+    /* Ink for a solid warning fill. This block and the explicit
+       [data-theme='dark'] one below are the same theme written twice, and
+       this is the one token that had drifted out of them: it was missing
+       here, so anyone on system dark who had never opened the theme picker
+       — the default — got the light value, white, on the bright amber.
+       1.44:1, on every solid warning fill in the app. */
+    --on-warn: #2a1f07;
+
     --dir-a: #a9d6ff;
     --dir-a-surface: rgb(169 214 255 / 0.13);
     --dir-a-border: rgb(169 214 255 / 0.30);
