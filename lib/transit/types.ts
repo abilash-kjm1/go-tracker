@@ -31,6 +31,23 @@ export interface TransitRoute {
   textColor?: string | null;
 }
 
+/**
+ * One drawable line per route: the longest path that route actually runs,
+ * taken from the feed's own shapes and thinned to 25 m.
+ *
+ * It is the route's track, not any one trip's: a trip that short-turns is
+ * still somewhere on this line, but the line does not say the trip went all
+ * of it. Only vehicle markers say where a vehicle is.
+ */
+export interface RouteLine {
+  /** Route id, matching TransitRoute.id. */
+  id: string;
+  type: VehicleType;
+  color?: string | null;
+  /** [lon, lat], in travel order along the route. */
+  points: Array<[number, number]>;
+}
+
 export interface LiveVehicle {
   id: string;
   tripId?: string;

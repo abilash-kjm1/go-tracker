@@ -2,7 +2,7 @@ import 'server-only';
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { TransitRoute, TransitStop, VehicleType } from './types';
+import type { RouteLine, TransitRoute, TransitStop, VehicleType } from './types';
 import { currentServiceDate, zonedToInstant } from './time';
 
 /**
@@ -78,6 +78,7 @@ let stopIndexCache: Map<string, TransitStop> | null = null;
 let routesCache: TransitRoute[] | null = null;
 let routeIndexCache: Map<string, TransitRoute> | null = null;
 let metaCache: GtfsMeta | null = null;
+let linesCache: RouteLine[] | null = null;
 const dayCache = new Map<string, DaySchedule>();
 
 export class GtfsMissingError extends Error {
@@ -130,6 +131,32 @@ export async function getRoutes(): Promise<TransitRoute[]> {
     routeIndexCache = new Map(routesCache.map((r) => [r.id, r]));
   }
   return routesCache;
+}
+
+/**
+ * The route lines for the map, with mode and colour joined on from the
+ * routes themselves.
+ *
+ * lines.json deliberately carries no colour: GTFS paints a bus route in the
+ * colour of the train corridor it parallels, getRoutes() repaints every bus
+ * to one colour because of it, and a colour stored alongside the geometry
+ * would be the unrepainted one. One source for the paint, always.
+ *
+ * A route with no geometry in the feed is simply absent, not drawn grey.
+ */
+export async function getLines(): Promise<RouteLine[]> {
+  if (!linesCache) {
+    const raw = await readJson<Array<{ id: string; points: Array<[number, number]> }>>(
+      'lines.json',
+      'lines.json',
+    );
+    await getRoutes();
+    linesCache = raw.flatMap((line) => {
+      const route = routeIndexCache?.get(line.id);
+      return route ? [{ ...line, type: route.type, color: route.color }] : [];
+    });
+  }
+  return linesCache;
 }
 
 export async function getRoute(id: string): Promise<TransitRoute | null> {

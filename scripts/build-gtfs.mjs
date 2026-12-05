@@ -10,6 +10,7 @@
  *   data/gtfs/meta.json
  *   data/gtfs/routes.json
  *   data/gtfs/stops.json
+ *   data/gtfs/lines.json
  *   data/gtfs/schedule/YYYYMMDD.json
  */
 import AdmZip from 'adm-zip';
@@ -59,7 +60,7 @@ function parseCsvLine(line) {
 
 function csvRows(text) {
   const lines = text.split(/\r?\n/).filter((l) => l.length);
-  const header = parseCsvLine(lines[0].replace(/^﻿/, ''));
+  const header = parseCsvLine(lines[0].replace(/^\ufeff/, ''));
   return lines.slice(1).map((line) => {
     const cells = parseCsvLine(line);
     const row = {};
@@ -78,6 +79,98 @@ function toSeconds(hms) {
 }
 
 const routeType = (t) => (t === '2' ? 'train' : t === '3' ? 'bus' : 'unknown');
+
+/* ---- route geometry ------------------------------------------------------
+
+   shapes.txt is 15 MB of GPS breadcrumbs and the map needs one drawable line
+   per route, so two decisions have to be made and neither is obvious.
+
+   WHICH SHAPE. A route has up to seven of them: the full run, the short
+   turns, the odd trip that detours via a park-and-ride. Most-used is wrong,
+   and measurably so — it drew Lakeshore West as Aldershot to Union and
+   Kitchener as Bramalea to Union, because on both lines the short turns
+   outnumber the full run. A line on a map is a claim about where the route
+   goes, and those two claims were false.
+
+   So: the longest of the shapes the route actually runs, by metres on the
+   ground rather than by number of points, since the feed does not sample
+   every shape at the same spacing. Shapes carrying a single trip in the
+   whole window are left out — that is one bus on one morning, not the shape
+   of the route.
+
+   HOW MUCH OF IT. The raw breadcrumbs are spaced metres apart, which no
+   screen can show and no phone should download. Douglas-Peucker keeps the
+   points that carry the shape and drops the ones between them, to a
+   tolerance measured in metres rather than degrees — a degree of longitude
+   is 0.73 of a degree of latitude up here, and ignoring that would simplify
+   east-west track harder than north-south track.
+*/
+
+/** Trips in the window a shape needs before it counts as one the route runs. */
+const MIN_TRIPS = 2;
+/** Metres a point may be from the line drawn without it. */
+const SIMPLIFY_M = 25;
+const M_PER_DEG_LAT = 111_320;
+const M_PER_DEG_LON = 80_900; // at 43.6N
+
+/** Length of a lon/lat path in metres, flat-earth, which is ample locally. */
+function pathLengthM(points) {
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const dx = (points[i][0] - points[i - 1][0]) * M_PER_DEG_LON;
+    const dy = (points[i][1] - points[i - 1][1]) * M_PER_DEG_LAT;
+    total += Math.hypot(dx, dy);
+  }
+  return total;
+}
+
+/** Square of the distance from p to the segment ab, in metres. */
+function sqSegDistM(p, a, b) {
+  let x = a[0];
+  let y = a[1];
+  let dx = b[0] - x;
+  let dy = b[1] - y;
+  if (dx !== 0 || dy !== 0) {
+    const t = ((p[0] - x) * dx + (p[1] - y) * dy) / (dx * dx + dy * dy);
+    if (t > 1) {
+      x = b[0];
+      y = b[1];
+    } else if (t > 0) {
+      x += dx * t;
+      y += dy * t;
+    }
+  }
+  dx = (p[0] - x) * M_PER_DEG_LON;
+  dy = (p[1] - y) * M_PER_DEG_LAT;
+  return dx * dx + dy * dy;
+}
+
+/** Douglas-Peucker, iterative so a long shape cannot blow the stack. */
+function simplify(points, toleranceM) {
+  if (points.length < 3) return points.slice();
+  const tol = toleranceM * toleranceM;
+  const keep = new Uint8Array(points.length);
+  keep[0] = 1;
+  keep[points.length - 1] = 1;
+  const stack = [[0, points.length - 1]];
+  while (stack.length) {
+    const [first, last] = stack.pop();
+    let worst = 0;
+    let at = -1;
+    for (let i = first + 1; i < last; i++) {
+      const d = sqSegDistM(points[i], points[first], points[last]);
+      if (d > worst) {
+        worst = d;
+        at = i;
+      }
+    }
+    if (at >= 0 && worst > tol) {
+      keep[at] = 1;
+      stack.push([first, at], [at, last]);
+    }
+  }
+  return points.filter((_, i) => keep[i]);
+}
 
 /**
  * Service dates to build, as YYYYMMDD in TORONTO time.
@@ -179,10 +272,94 @@ async function main() {
       // different stops — riders need the letter, not just the number.
       variant: (t.route_variant || '').trim(),
       direction: t.direction_id === '1' ? 1 : 0,
+      shapeId: t.shape_id || null,
       stops: [],
     });
   }
   log(`trips in window: ${tripMeta.size}`);
+
+  // One drawable line per route: see the note above simplify().
+  const useCount = new Map();
+  for (const trip of tripMeta.values()) {
+    if (!trip.shapeId) continue;
+    let per = useCount.get(trip.routeId);
+    if (!per) useCount.set(trip.routeId, (per = new Map()));
+    per.set(trip.shapeId, (per.get(trip.shapeId) ?? 0) + 1);
+  }
+  const shapeForRoute = new Map();
+  for (const [rid, per] of useCount) {
+    const run = [...per].filter(([, n]) => n >= MIN_TRIPS).map(([sid]) => sid);
+    shapeForRoute.set(rid, run.length ? run : [...per.keys()]);
+  }
+  const candidates = new Set([...shapeForRoute.values()].flat());
+  log(`shape candidates: ${candidates.size} across ${shapeForRoute.size} routes`);
+
+  /*
+    Parsed by hand rather than through csvRows: shapes.txt is 400k rows of
+    plain numbers, and turning each into a named object costs a few hundred
+    megabytes to throw away a moment later. No field here can contain a
+    quoted comma, so splitting on the comma is safe.
+  */
+  const shapePoints = new Map();
+  {
+    const lines = text('shapes.txt').split(/\r?\n/);
+    const head = parseCsvLine(lines[0].replace(/^\ufeff/, ''));
+    const iId = head.indexOf('shape_id');
+    const iLat = head.indexOf('shape_pt_lat');
+    const iLon = head.indexOf('shape_pt_lon');
+    const iSeq = head.indexOf('shape_pt_sequence');
+    for (let i = 1; i < lines.length; i++) {
+      if (!lines[i]) continue;
+      const c = lines[i].split(',');
+      const id = c[iId];
+      if (!candidates.has(id)) continue;
+      let pts = shapePoints.get(id);
+      if (!pts) shapePoints.set(id, (pts = []));
+      pts.push([Number(c[iLon]), Number(c[iLat]), Number(c[iSeq])]);
+    }
+  }
+
+  const lineOut = [];
+  for (const [rid, sids] of shapeForRoute) {
+    const route = routeById.get(rid);
+    if (!route) continue;
+    let best = null;
+    let bestM = -1;
+    for (const sid of sids) {
+      const pts = shapePoints.get(sid);
+      if (!pts || pts.length < 2) continue;
+      const path = pts
+        .slice()
+        .sort((a, b) => a[2] - b[2])
+        .map(([lon, lat]) => [lon, lat])
+        .filter(([lon, lat]) => Number.isFinite(lon) && Number.isFinite(lat));
+      const metres = pathLengthM(path);
+      if (metres > bestM) {
+        bestM = metres;
+        best = path;
+      }
+    }
+    if (!best || best.length < 2) continue;
+    const ordered = best;
+    const thin = simplify(ordered, SIMPLIFY_M).map(([lon, lat]) => [
+      Math.round(lon * 1e5) / 1e5,
+      Math.round(lat * 1e5) / 1e5,
+    ]);
+    // No colour and no mode here on purpose: routes.json already holds both,
+    // and getRoutes() repaints every bus to one colour because GTFS gives a
+    // bus the same colour as the train corridor it parallels. A second copy
+    // of the colour here would be the unrepainted one, and the map would
+    // quietly draw bus routes as train lines.
+    lineOut.push({ id: rid, points: thin, type: route.type });
+  }
+  // Buses first so a map drawing them in order puts the train lines on top.
+  lineOut.sort((a, b) =>
+    a.type === b.type ? a.id.localeCompare(b.id) : a.type === 'train' ? 1 : -1,
+  );
+  for (const line of lineOut) delete line.type;
+  log(
+    `lines: ${lineOut.length} (${lineOut.reduce((n, l) => n + l.points.length, 0)} points after simplifying)`,
+  );
 
   // stop_times.txt is ~108 MB, so stream it off disk instead of holding it in memory.
   const tmpName = `gtfs-stop-times-${process.pid}.txt`;
@@ -238,6 +415,7 @@ async function main() {
 
   await writeFile(new URL('stops.json', OUT), JSON.stringify(stopOut));
   await writeFile(new URL('routes.json', OUT), JSON.stringify([...routeById.values()]));
+  await writeFile(new URL('lines.json', OUT), JSON.stringify(lineOut));
 
   let written = 0;
   for (const date of dates) {
@@ -272,6 +450,7 @@ async function main() {
         dates,
         stops: stopOut.length,
         routes: routeById.size,
+        lines: lineOut.length,
         trips: written,
       },
       null,

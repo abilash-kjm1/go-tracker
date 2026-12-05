@@ -17,6 +17,7 @@ import { FRESH_MS, LOST_MS, fixAgeMs, markerMotion } from '@/lib/transit/livenes
 import { formatAge, formatClockParts } from '@/lib/transit/time';
 import type {
   LiveVehicle,
+  RouteLine,
   TransitRoute,
   TransitStop,
   TripDetail,
@@ -52,12 +53,16 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
   const mapRef = useRef<MapLibreMap | null>(null);
   const markersRef = useRef(new Map<string, MarkerEntry>());
   const routeColorRef = useRef(new Map<string, string>());
+  /** The geometry last handed to the map, so styledata cannot re-feed it. */
+  const lineDataRef = useRef<unknown>(null);
   const frameRef = useRef<number | null>(null);
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<ModeFilter>('all');
   const [routeId, setRouteId] = useState<string>('all');
   const [selected, setSelected] = useState<LiveVehicle | null>(null);
   const [showStations, setShowStations] = useState(true);
+  const [showLines, setShowLines] = useState(true);
+  const [lines, setLines] = useState<RouteLine[]>([]);
   const { resolved } = useTheme();
   const routeColors = useMemo(
     () => new Map(routes.filter((r) => r.color).map((r) => [r.id, r.color as string])),
@@ -183,7 +188,261 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
     // Re-adding sources after a style swap happens on styledata below.
   }, [resolved, ready]);
 
+  // ---- route lines -------------------------------------------------------
+
+  /*
+    Fetched once, not polled and not server-rendered into the page.
+
+    It is about 110 kB of geometry that changes only when the GTFS snapshot
+    is rebuilt, so putting it in the page's HTML would delay the first paint
+    of the map by the weight of lines nobody can see yet, every single
+    visit. The map is perfectly usable in the moment before it lands.
+  */
+  useEffect(() => {
+    const abort = new AbortController();
+    fetch('/api/transit/lines', { signal: abort.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((body) => {
+        if (Array.isArray(body?.data)) setLines(body.data as RouteLine[]);
+      })
+      // A map without its lines is the map we had yesterday, so a failure
+      // here is not worth a message.
+      .catch(() => {});
+    return () => abort.abort();
+  }, []);
+
+  /*
+    The route of the trip being traced, when the feed's own geometry covers
+    it. Having the real track available changes what the trace should be:
+    see the note in syncFocus.
+  */
+  const focusLineId = useMemo(() => {
+    const id = focusTrip?.routeId ?? followed?.routeId;
+    return id && lines.some((l) => l.id === id) ? id : null;
+  }, [focusTrip?.routeId, followed?.routeId, lines]);
+
+  const lineGeoJson = useMemo(
+    () => ({
+      type: 'FeatureCollection' as const,
+      features: lines.map((line) => ({
+        type: 'Feature' as const,
+        geometry: { type: 'LineString' as const, coordinates: line.points },
+        properties: { id: line.id, mode: line.type, color: line.color ?? '#7a8699' },
+      })),
+    }),
+    [lines],
+  );
+
+  /*
+    Builds the layers if they are missing, then paints them. One callback
+    rather than two effects, and subscribed to styledata the way syncFocus
+    is, because the two-effect version had an ordering trap that cost an
+    hour: on a cold load the style is not ready when the effects first run,
+    so the layers are created later by the styledata event — by which time
+    the effect that would have lit them has already run and given up. They
+    were on the map the whole time at zero opacity.
+  */
+  const syncLines = useCallback(() => {
+    const map = mapRef.current;
+    /*
+      isStyleLoaded, not getStyle. getStyle answers yes the moment a style
+      object exists, including while one is being swapped out — and the
+      theme effect calls setStyle the instant the map fires load, so the
+      natural place to add this source is right in the middle of a reload.
+      A source added there ends up attached to the style being discarded:
+      getSource still finds it afterwards, so nothing ever re-adds it, and
+      it sits in the map holding all forty-four routes and never tiling one
+      of them. That cost an hour, and from the outside it looked exactly
+      like bad geometry.
+    */
+    if (!map || !map.isStyleLoaded() || !lines.length) return;
+
+    if (!map.getSource('routes')) {
+      map.addSource('routes', { type: 'geojson', data: lineGeoJson });
+      lineDataRef.current = lineGeoJson;
+
+      /*
+        MapLibre allows exactly one zoom expression per property, so the
+        mode test cannot wrap two interpolations — it has to sit inside the
+        stops of a single one. The other way round throws at addLayer and
+        the lines never appear.
+      */
+      const byMode = (forTrain: number, forBus: number) => [
+        'case',
+        ['==', ['get', 'mode'], 'train'],
+        forTrain,
+        forBus,
+      ];
+      const byZoom = (stops: Array<[number, [number, number]]>): unknown => [
+        'interpolate',
+        ['linear'],
+        ['zoom'],
+        ...stops.flatMap(([zoom, [t, b]]) => [zoom, byMode(t, b)]),
+      ];
+
+      /*
+        Under the stations, never over them: a station the line covers is a
+        station nobody can tap, and the point of drawing the corridor is to
+        show what sits on it.
+      */
+      const below = map.getLayer('station-points') ? 'station-points' : undefined;
+
+      /*
+        The bloom. A blurred, fattened copy beneath the line itself, which
+        is the only way to get a glow out of MapLibre — a line layer has no
+        shadow. On the light basemap the same blur is not a glow but colour
+        bleeding into white, so it drops to a third of the strength there
+        and reads as a soft edge instead.
+      */
+      map.addLayer(
+        {
+          id: 'route-glow',
+          type: 'line',
+          source: 'routes',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': ['get', 'color'],
+            'line-blur': resolved === 'dark' ? 10 : 5,
+            'line-width': byZoom([
+              [7, [6, 3]],
+              [11, [11, 7]],
+              [15, [18, 10]],
+            ]) as number,
+            'line-opacity': 0,
+          },
+        },
+        below,
+      );
+
+      /*
+        The traced trip's own corridor, bright, over the dimmed network.
+        Same source and so the same track — the point is that it is the
+        real one.
+      */
+      map.addLayer(
+        {
+          id: 'route-focus',
+          type: 'line',
+          source: 'routes',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          filter: ['==', ['get', 'id'], '__no-route__'],
+          paint: {
+            'line-color': ['get', 'color'],
+            'line-width': byZoom([
+              [7, [2.6, 2]],
+              [11, [5, 4]],
+              [15, [8, 6]],
+            ]) as number,
+            'line-opacity': 0.95,
+          },
+        },
+        below,
+      );
+
+      map.addLayer(
+        {
+          id: 'route-line',
+          type: 'line',
+          source: 'routes',
+          layout: { 'line-cap': 'round', 'line-join': 'round' },
+          paint: {
+            'line-color': ['get', 'color'],
+            'line-width': byZoom([
+              [7, [1.8, 0.8]],
+              [11, [3.6, 2]],
+              [15, [6, 3]],
+            ]) as number,
+            'line-opacity': 0,
+          },
+        },
+        below,
+      );
+    } else if (lineDataRef.current !== lineGeoJson) {
+      /*
+        Only when the geometry has genuinely changed, and this guard is the
+        whole difference between lines and no lines.
+
+        styledata fires on every sprite, glyph and tile the basemap resolves
+        — dozens of times during a load and again on every pan. Calling
+        setData on each one restarts the source's tiling before it can
+        finish, so isSourceLoaded never goes true and not one line is ever
+        drawn. The source had all 44 routes in it the entire time.
+      */
+      (map.getSource('routes') as GeoJSONSource).setData(lineGeoJson);
+      lineDataRef.current = lineGeoJson;
+    }
+
+    const filter =
+      routeId !== 'all'
+        ? (['==', ['get', 'id'], routeId] as unknown as maplibregl.FilterSpecification)
+        : mode !== 'all'
+          ? (['==', ['get', 'mode'], mode] as unknown as maplibregl.FilterSpecification)
+          : null;
+
+    /*
+      While a trip is being followed everything else drops right back. Its
+      own route is traced stop by stop just above, and two lines along the
+      same corridor at similar weight read as two services.
+    */
+    const dim = following ? 0.22 : 1;
+    const glow = (resolved === 'dark' ? 0.42 : 0.16) * dim;
+
+    /*
+      Bus corridors fade in rather than being drawn at every zoom: all
+      thirty-seven across the GTHA at regional zoom is a ball of wool and
+      none of it can be read. Seven train lines is a network you can take in
+      at a glance, so those are always drawn.
+
+      One route picked out is a deliberate choice, though, so it comes up to
+      full strength whatever mode it is and whatever the zoom.
+    */
+    const fade = (forTrain: number, forBus: number): unknown =>
+      routeId !== 'all'
+        ? forTrain
+        : [
+            'interpolate',
+            ['linear'],
+            ['zoom'],
+            9,
+            ['case', ['==', ['get', 'mode'], 'train'], forTrain, 0],
+            10.8,
+            ['case', ['==', ['get', 'mode'], 'train'], forTrain, forBus],
+          ];
+
+    for (const id of ['route-glow', 'route-line']) {
+      map.setLayoutProperty(id, 'visibility', showLines ? 'visible' : 'none');
+      map.setFilter(id, filter);
+    }
+    // A MapLibre filter has no way to say "match nothing", so it is said
+    // with an id no GTFS route can have.
+    map.setFilter('route-focus', [
+      '==',
+      ['get', 'id'],
+      focusLineId ?? '__no-route__',
+    ] as unknown as maplibregl.FilterSpecification);
+    map.setPaintProperty('route-line', 'line-opacity', fade(0.92 * dim, 0.55 * dim));
+    map.setPaintProperty('route-glow', 'line-opacity', fade(glow, glow * 0.7));
+    map.setPaintProperty('route-glow', 'line-blur', resolved === 'dark' ? 10 : 5);
+  }, [lineGeoJson, lines.length, resolved, routeId, mode, showLines, following, focusLineId]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !ready) return;
+    // A style swap throws the source away with everything else on it.
+    lineDataRef.current = null;
+    syncLines();
+    map.on('styledata', syncLines);
+    return () => {
+      map.off('styledata', syncLines);
+    };
+  }, [ready, syncLines]);
+
   // ---- stations ----------------------------------------------------------
+
+  const trainRouteIds = useMemo(
+    () => new Set(routes.filter((r) => r.type === 'train').map((r) => r.id)),
+    [routes],
+  );
 
   const stationGeoJson = useMemo(
     () => ({
@@ -196,10 +455,18 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           name: s.name,
           label: s.name.replace(/\s+GO(\s+Bus)?$/i, ''),
           isStation: s.modes.includes('train') ? 1 : 0,
+          /*
+            Where you can change trains, drawn the way every transit map
+            draws it. Counted from the routes actually scheduled to call
+            there, not from a list of names someone typed: two corridors
+            through one station is an interchange, one is a stop.
+          */
+          interchange:
+            s.routeIds.filter((id) => trainRouteIds.has(id)).length >= 2 ? 1 : 0,
         },
       })),
     }),
-    [stops],
+    [stops, trainRouteIds],
   );
 
   const addStationLayers = useCallback(() => {
@@ -211,6 +478,8 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
       data: stationGeoJson,
     });
 
+    const inter = ['==', ['get', 'interchange'], 1] as unknown as maplibregl.ExpressionSpecification;
+
     // Train stations at every zoom; bus stops only once close enough to read.
     const dot = (id: string, isStation: number, minzoom: number) =>
       map.addLayer({
@@ -220,10 +489,18 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         minzoom,
         filter: ['==', ['get', 'isStation'], isStation],
         paint: {
-          'circle-radius': isStation ? 5.5 : 3.5,
-          'circle-color': isStation ? '#4f6939' : resolved === 'dark' ? '#7f8b9e' : '#5a6579',
-          'circle-stroke-color': resolved === 'dark' ? '#171a16' : '#ffffff',
-          'circle-stroke-width': 1.5,
+          'circle-radius': isStation ? (['case', inter, 7, 5.5] as unknown as number) : 3.5,
+          'circle-color': isStation
+            ? (['case', inter, '#ffffff', '#4f6939'] as unknown as string)
+            : resolved === 'dark'
+              ? '#7f8b9e'
+              : '#5a6579',
+          'circle-stroke-color': isStation
+            ? (['case', inter, resolved === 'dark' ? '#0b0e0a' : '#1f2735', resolved === 'dark' ? '#171a16' : '#ffffff'] as unknown as string)
+            : resolved === 'dark'
+              ? '#171a16'
+              : '#ffffff',
+          'circle-stroke-width': isStation ? (['case', inter, 3, 1.5] as unknown as number) : 1.5,
         },
       });
     dot('station-points', 1, 0);
@@ -417,7 +694,25 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
     (map.getSource('focus-line') as GeoJSONSource).setData(line);
     (map.getSource('focus-stops') as GeoJSONSource).setData(stopData);
     map.setPaintProperty('focus-line', 'line-color', color);
-  }, [resolved]);
+
+    /*
+      This line joins the trip's stops with straight segments, which is a
+      fair sketch of a journey and not the track. Once the feed's own
+      geometry for the route is on the map underneath it, the difference
+      shows: the sketch cut straight across the lake between Mimico and
+      Exhibition while the real corridor followed the shore, and the bright
+      line was the wrong one.
+
+      So where the corridor is known it is lit instead (route-focus above),
+      and this falls back to the sketch only for a route whose geometry the
+      snapshot does not carry. Stop circles and times are unaffected — they
+      are positions, not a path.
+    */
+    const sketch = focusLineId == null ? 'visible' : 'none';
+    for (const id of ['focus-line-casing', 'focus-line']) {
+      if (map.getLayer(id)) map.setLayoutProperty(id, 'visibility', sketch);
+    }
+  }, [resolved, focusLineId]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -687,6 +982,9 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           <span className="mx-1 w-px shrink-0 bg-[var(--border)]" aria-hidden />
           <FilterChip active={showStations} onClick={() => setShowStations((v) => !v)}>
             Stations
+          </FilterChip>
+          <FilterChip active={showLines} onClick={() => setShowLines((v) => !v)}>
+            Lines
           </FilterChip>
         </div>
         </div>
@@ -975,6 +1273,17 @@ function createMarkerEl(
   el.type = 'button';
   el.className = 'gt-marker';
   el.dataset.compact = compact ? 'true' : 'false';
+  /*
+    No `position` here, ever.
+
+    MapLibre places a marker by writing a translate transform onto this
+    very element, and that only lands where it should while the element is
+    out of flow. Setting position:relative puts it back into flow and the
+    translate is then measured from wherever the document happened to lay
+    it out — which drew a Barrie train sitting in the middle of Lake
+    Ontario. Anything inside the marker that needs a positioned ancestor
+    hangs off .gt-marker-icon instead, which has one already.
+  */
   el.style.cssText =
     'display:flex;align-items:center;gap:6px;padding:3px 8px 3px 4px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-elevated);box-shadow:var(--shadow-card);font:600 11px/1 var(--font-sans);color:var(--fg);cursor:pointer;transition:transform .15s ease;white-space:nowrap';
   updateMarkerEl(el, vehicle, undefined, lineColor, mine);
@@ -1045,10 +1354,23 @@ function updateMarkerEl(
          </span>`
       : '';
 
+  /*
+    The trip number, in a box beside the marker, for the one vehicle being
+    followed. Hidden by CSS for everyone else — a hundred of these at once
+    would be a wall of numbers, but on the vehicle you are actually tracking
+    it is the thing that tells you you are looking at the right train.
+
+    It is GO's own trip number, not a label invented for the map.
+  */
+  const code = vehicle.tripNumber
+    ? `<span class="gt-marker-code" style="--gt-code:${tint}">${escapeHtml(vehicle.tripNumber)}</span>`
+    : '';
+
   el.innerHTML = `
     <span class="gt-marker-icon" style="position:relative;display:grid;place-items:center;width:20px;height:20px;border-radius:999px;background:${tint};color:${glyphInk};flex:none">
       <svg class="gt-marker-glyph" viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden>${icon}</svg>
       ${arrow}
+      ${code}
     </span>
     <span class="gt-marker-label" style="display:flex;flex-direction:column;gap:1px;align-items:flex-start">
       <span>${

@@ -1063,3 +1063,31 @@ body {
     transform: translateY(-50%) scale(1);
   }
 }
+
+/*
+ * The followed vehicle's trip number, boxed beside its marker.
+ *
+ * Rendered into every marker and shown on one: handing the label to CSS
+ * keeps updateMarkerEl from needing to know which vehicle is being followed,
+ * which it finds out one step later than it draws.
+ */
+.gt-marker-code {
+  display: none;
+}
+.gt-marker[data-followed='true'] .gt-marker-code {
+  display: block;
+  position: absolute;
+  right: calc(100% + 7px);
+  top: 50%;
+  translate: 0 -50%;
+  padding: 2px 6px;
+  border-radius: 6px;
+  border: 1.5px solid var(--gt-code, var(--color-warn-500));
+  /* Over a lit route line, so the box needs its own ground to sit on. */
+  background: color-mix(in srgb, var(--gt-code, var(--color-warn-500)) 22%, var(--bg));
+  color: var(--gt-code, var(--color-warn-500));
+  font: 700 11px/1.25 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 0.06em;
+  white-space: nowrap;
+  box-shadow: var(--shadow-card);
+}
