@@ -1,26 +1,29 @@
+import type { StyleSpecification } from 'maplibre-gl';
+import { basemapStyle as authored, basemapBackground as authoredBackground } from './basemap';
+
 /**
- * Basemap styles.
+ * Basemap selection.
  *
- * VersaTiles serves OpenStreetMap-based vector tiles with no API key and no
- * sign-up, and ships both a light and a genuinely dark style — so dark mode is
- * a real map rather than an inverted light one. Attribution is carried inside
- * each style and rendered by MapLibre's attribution control.
+ * The styles themselves live in ./basemap and are authored in this repo —
+ * see the note there for why a hosted general-purpose style was the wrong
+ * thing underneath live transit data.
  *
- * Override either style with NEXT_PUBLIC_MAP_STYLE_LIGHT / _DARK (for example
- * to point at a keyed provider like Maptiler or Mapbox in production).
+ * The tiles still come from VersaTiles, which serves OpenStreetMap vector
+ * tiles with no API key and no sign-up. NEXT_PUBLIC_MAP_STYLE_LIGHT and
+ * _DARK remain as an escape hatch: set either to a style URL (a keyed
+ * provider, say) and that is used instead of ours, unchanged from before.
  */
 
-const DEFAULT_LIGHT = 'https://tiles.versatiles.org/assets/styles/neutrino/style.json';
-const DEFAULT_DARK = 'https://tiles.versatiles.org/assets/styles/eclipse/style.json';
-
-export function basemapStyleUrl(theme: 'light' | 'dark'): string {
-  if (theme === 'dark') return process.env.NEXT_PUBLIC_MAP_STYLE_DARK || DEFAULT_DARK;
-  return process.env.NEXT_PUBLIC_MAP_STYLE_LIGHT || DEFAULT_LIGHT;
+export function basemapStyle(theme: 'light' | 'dark'): StyleSpecification | string {
+  const override =
+    theme === 'dark'
+      ? process.env.NEXT_PUBLIC_MAP_STYLE_DARK
+      : process.env.NEXT_PUBLIC_MAP_STYLE_LIGHT;
+  return override || authored(theme);
 }
 
-/** Painted behind the tiles so the pane never flashes white in dark mode. */
-export const basemapBackground = (theme: 'light' | 'dark') =>
-  theme === 'dark' ? '#171a16' : '#f7f8f0';
+/** Painted behind the tiles so the pane never flashes the wrong colour. */
+export const basemapBackground = authoredBackground;
 
 /** Greater Toronto and Hamilton Area, where GO operates. */
 export const GTHA_CENTER: [number, number] = [-79.55, 43.71];
