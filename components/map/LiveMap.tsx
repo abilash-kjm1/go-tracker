@@ -7,6 +7,7 @@ import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Marker } 
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { basemapBackground, basemapStyle, GTHA_BOUNDS, GTHA_CENTER } from './mapStyle';
+import { NearbySheet } from './NearbySheet';
 import { VehicleSheet } from '@/components/vehicles/VehicleSheet';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { ModeIcon, Segmented, vehicleWord } from '@/components/ui/primitives';
@@ -1079,7 +1080,9 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
       */
       style={
         {
-          '--map-chrome-bottom': activeTrip ? '4.25rem' : '0px',
+          // The sheet's collapsed height, plus the active-trip bar when
+          // there is one, so the key and the follow card clear both.
+          '--map-chrome-bottom': activeTrip ? '11.25rem' : '7rem',
           // Markers are outlined in the map's own ground so they separate
           // from whatever they are sitting on, including their own line.
           '--gt-ground': basemapBackground(resolved),
@@ -1218,6 +1221,15 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           </p>
         </div>
       ) : null}
+
+      <NearbySheet
+        onFocusStop={(lon, lat) => {
+          const map = mapRef.current;
+          if (!map) return;
+          setLocked(false);
+          map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 13), duration: 600 });
+        }}
+      />
 
       <VehicleSheet vehicle={selected} onClose={() => setSelected(null)} />
     </div>
