@@ -945,3 +945,121 @@ body {
  * which lands the column on the right digit without travelling. Nothing more
  * is needed here, and a `display: none` on the column would hide the number.
  */
+
+/* --- line diagram ------------------------------------------------------- */
+
+/*
+ * The reference for this was a transit map where every live thing glowed and
+ * every moving thing marched. Worth copying — but only where the app actually
+ * knows the thing the motion would be claiming. So each of these is wired to
+ * one field of the feed and goes quiet the moment that field does:
+ *
+ *   the rail glow   decoration; claims nothing
+ *   .ld-leg         the service says it is moving, towards this stop
+ *   .ld-live        its last fix is fresh
+ *   .ld-standing    it says it is stopped, at this station
+ *
+ * A service that went quiet therefore sits dark and still while its
+ * neighbours pulse around it. That contrast is the point: on this diagram,
+ * motion means current, and stillness is information rather than an
+ * animation that failed to start.
+ *
+ * Both colours come in as custom properties, because the line's own colour is
+ * route data and does not belong hard-coded in a stylesheet.
+ */
+
+.ld-rail {
+  box-shadow: 0 0 12px -2px var(--ld-glow);
+}
+
+/*
+ * The stretch of line between a moving service and the stop it is heading
+ * for. The dashes march down it, which is forward: the diagram is always
+ * ordered origin to destination, and the header's arrow says so.
+ *
+ * It is drawn by moving a background, not by moving the element, so the
+ * segment never changes size and the stations under it never reflow.
+ */
+.ld-leg {
+  background-image: linear-gradient(to bottom, var(--ld-ink) 0 7px, transparent 7px 13px);
+  background-size: 100% 13px;
+  animation: ld-march 0.9s linear infinite;
+}
+
+@keyframes ld-march {
+  to {
+    background-position-y: 13px;
+  }
+}
+
+/*
+ * A fresh fix breathes. On a pseudo-element and on transform and opacity
+ * only, so twenty services on one line cost one composited frame between
+ * them and no repaint at all.
+ */
+.ld-live::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  border: 2px solid var(--ld-ink);
+  pointer-events: none;
+  animation: ld-breathe 2.6s ease-in-out infinite;
+}
+
+@keyframes ld-breathe {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  45% {
+    opacity: 0.5;
+    transform: scale(1.14);
+  }
+}
+
+/* A station with a service standing in it right now. */
+.ld-standing::after {
+  content: '';
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid var(--ld-ink);
+  pointer-events: none;
+  animation: ld-dwell 1.9s ease-out infinite;
+}
+
+@keyframes ld-dwell {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.78);
+  }
+  70%,
+  100% {
+    opacity: 0;
+    transform: scale(2);
+  }
+}
+
+/*
+ * A service appearing on the line. It grows into place rather than blinking
+ * into existence, so a train joining the diagram reads as one arriving and
+ * not as a rendering glitch. The translate is repeated in the keyframes
+ * because it is the capsule's own centring, and an animation on transform
+ * would otherwise throw it away for the length of the animation.
+ */
+.ld-pop {
+  animation: ld-pop 0.34s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes ld-pop {
+  from {
+    opacity: 0;
+    transform: translateY(-50%) scale(0.6);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(-50%) scale(1);
+  }
+}

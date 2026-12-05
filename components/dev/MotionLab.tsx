@@ -1,9 +1,11 @@
 'use client';
 
 import { useRef, useState } from 'react';
+import { LineDiagram } from '@/components/home/LineDiagram';
 import { Roll } from '@/components/ui/Roll';
 import { useFlip } from '@/lib/client/useFlip';
 import { markerMotion } from '@/lib/transit/liveness';
+import type { LiveVehicle } from '@/lib/transit/types';
 
 /**
  * Every animation in the app, on a button.
@@ -33,6 +35,7 @@ export function MotionLab() {
       <RollDemo />
       <FlipDemo />
       <GlideDemo />
+      <LineDemo />
     </main>
   );
 }
@@ -154,6 +157,73 @@ function FlipDemo() {
           Two swap places
         </Button>
         <Button onClick={() => setRows(ROWS)}>Reset</Button>
+      </div>
+    </Section>
+  );
+}
+
+/*
+  Invented stations, deliberately.
+
+  This is the real LineDiagram with hand-driven vehicles in it, and a lab
+  page showing Oakville and Clarkson with trains between them that no feed
+  ever reported would be a page of fabricated transit data — one screenshot
+  away from being mistaken for the app. Names nobody can look up cannot be
+  mistaken for anything.
+
+  The coordinates run due north at even spacing so a fraction along a leg is
+  the same fraction in latitude, which is all progressAlongLeg needs.
+*/
+const DEMO_STOPS = [0, 1, 2, 3, 4, 5].map((i) => ({
+  id: `d${i}`,
+  name: ['Northgate', 'Larkhill', 'Mercer', 'Foundry', 'Market', 'Central'][i],
+  lat: 43.6 + i * 0.05,
+  lon: -79.5,
+}));
+
+const at = (leg: number, through: number) =>
+  DEMO_STOPS[leg].lat + through * (DEMO_STOPS[leg + 1].lat - DEMO_STOPS[leg].lat);
+
+function LineDemo() {
+  const [v, setV] = useState<LiveVehicle>(() => ({
+    id: 'demo',
+    tripNumber: '214',
+    vehicleType: 'train',
+    latitude: at(0, 0.4),
+    longitude: -79.5,
+    isMoving: true,
+    nextStopId: 'd1',
+    updatedAt: new Date().toISOString(),
+  }));
+
+  /** Every change is a new fix, because that is the only way one arrives. */
+  const fix = (patch: Partial<LiveVehicle>, ageMs = 0) =>
+    setV((old) => ({ ...old, ...patch, updatedAt: new Date(Date.now() - ageMs).toISOString() }));
+
+  return (
+    <Section
+      title="A line, live"
+      where="Under every route, and on the home screen."
+      rule="Four separate signals, each tied to one field of the feed: the capsule breathes while the fix is fresh, the dashes march while the service says it is moving, the station ring pulses while something is standing in it, and a service that goes quiet does none of the three."
+    >
+      <LineDiagram stops={DEMO_STOPS} vehicles={[v]} color="#98002e" headsign="Central" />
+      <div className="flex flex-wrap gap-2">
+        <Button
+          onClick={() => fix({ latitude: at(1, 0.55), isMoving: true, nextStopId: 'd2', atStopId: undefined })}
+        >
+          Next fix, further on
+        </Button>
+        <Button
+          onClick={() => fix({ latitude: DEMO_STOPS[2].lat, isMoving: false, nextStopId: 'd3', atStopId: 'd2' })}
+        >
+          Pull into Mercer
+        </Button>
+        <Button onClick={() => fix({}, 11 * 60_000)}>Lose the signal</Button>
+        <Button
+          onClick={() => fix({ latitude: at(0, 0.4), isMoving: true, nextStopId: 'd1', atStopId: undefined })}
+        >
+          Reset
+        </Button>
       </div>
     </Section>
   );

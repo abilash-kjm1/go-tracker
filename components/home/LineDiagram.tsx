@@ -157,6 +157,23 @@ export function LineDiagram({
   const nameById = useMemo(() => new Map(stops.map((s) => [s.id, s.name])), [stops]);
   const running = placed.length;
 
+  /*
+    Stations with a service standing in them right now, so the ring can show
+    it. Only services that say they are stopped and whose fix is still fresh:
+    a vehicle that went quiet five minutes ago while sitting at Oakville is
+    not evidence that anything is at Oakville now, and a station pulsing on
+    its own would be read as exactly that.
+  */
+  const standingAt = useMemo(() => {
+    const at = new Set<string>();
+    for (const p of placed) {
+      if (p.vehicle.isMoving === false && p.vehicle.atStopId && !isStaleFix(p.vehicle.updatedAt)) {
+        at.add(p.vehicle.atStopId);
+      }
+    }
+    return at;
+  }, [placed]);
+
   // Station names start clear of the widest stack of capsules, and only of
   // that: an empty line should not be indented for markers it does not have.
   const lanes = placed.reduce((most, p) => Math.max(most, p.lane + 1), 0);
@@ -183,13 +200,23 @@ export function LineDiagram({
         {/* One rail behind every row. */}
         <span
           aria-hidden
-          className="absolute top-6 bottom-6 w-[4px] rounded-full"
-          style={{ left: RAIL_X - 2, background: color, opacity: 0.85 }}
+          className="ld-rail absolute top-6 bottom-6 w-[4px] rounded-full"
+          style={
+            {
+              left: RAIL_X - 2,
+              background: color,
+              opacity: 0.85,
+              // Bloom, not a second line: well under the strength where it
+              // would read as another rail drawn beside this one.
+              '--ld-glow': `color-mix(in srgb, ${color} 45%, transparent)`,
+            } as React.CSSProperties
+          }
         />
 
         <ol>
           {stops.map((stop, index) => {
             const terminus = index === 0 || index === stops.length - 1;
+            const standing = standingAt.has(stop.id);
             return (
               <Fragment key={`${stop.id}-${index}`}>
                 <li>
@@ -200,13 +227,18 @@ export function LineDiagram({
                   >
                     <span
                       aria-hidden
-                      className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bg-elevated)]"
-                      style={{
-                        left: RAIL_X,
-                        width: terminus ? 15 : 11,
-                        height: terminus ? 15 : 11,
-                        border: `${terminus ? 5 : 3.5}px solid ${color}`,
-                      }}
+                      className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-[var(--bg-elevated)] ${
+                        standing ? 'ld-standing' : ''
+                      }`}
+                      style={
+                        {
+                          left: RAIL_X,
+                          width: terminus ? 15 : 11,
+                          height: terminus ? 15 : 11,
+                          border: `${terminus ? 5 : 3.5}px solid ${color}`,
+                          '--ld-ink': inkOf(color),
+                        } as React.CSSProperties
+                      }
                     />
                     <span
                       className={`min-w-0 flex-1 truncate ${terminus ? 'text-body font-bold' : 'text-ui font-medium'}`}
@@ -242,7 +274,8 @@ export function LineDiagram({
         </p>
       ) : (
         <p className="border-t px-4 py-2 text-center text-mini text-faint hairline">
-          Each marker is where the service last reported. Tap one to follow it.
+          Each marker is where the service last reported — the ones pulsing reported just now, and
+          the dashes run towards the stop that service is heading for. Tap one to follow it.
         </p>
       )}
     </div>
@@ -271,8 +304,6 @@ function TrainOnRail({
   const { vehicle, y } = placed;
   const previous = useRef<{ fixAt: number; lat: number; lon: number } | null>(null);
   const [ease, setEase] = useState(0);
-  // Rendered at the first position without animating into it from nowhere.
-  const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
     const fixAt = Date.parse(vehicle.updatedAt) || Date.now();
@@ -280,10 +311,9 @@ function TrainOnRail({
     const before = previous.current;
     previous.current = now;
 
-    if (!before) {
-      setMounted(true);
-      return;
-    }
+    // Rendered at its first position without animating into it from nowhere:
+    // there is no earlier fix for it to have travelled from.
+    if (!before) return;
     if (before.fixAt === fixAt) return;
     const { teleported, durationMs } = markerMotion(before, now);
     setEase(teleported ? 0 : durationMs);
@@ -309,6 +339,38 @@ function TrainOnRail({
   const tone = paint.background;
   const ink = paint.color;
 
+  /*
+    The halo sits just outside the capsule, on the card, so it takes the
+    same lifted ink the station names and the header arrow take: the raw
+    colour in the light theme, lifted toward white in the dark one, which is
+    what reads against the card either way round.
+  */
+  const halo = late ? 'var(--color-warn-500)' : inkOf(color);
+
+  /*
+    The dashes do not sit on the card, they sit on the rail — a different
+    problem with a different answer.
+
+    inkOf is no use here: in the light theme it resolves to the line's own
+    colour, which is exactly the colour of the thing underneath, and the
+    dashes disappear. Nor can they take the late service's amber, which is
+    invisible on Hamilton/Pickering's orange. Near-white works on every one
+    of the twelve: the darkest line measures 0.07 relative luminance and the
+    lightest 0.35, so a tick this pale separates from all of them, and
+    lateness is already the whole colour of the capsule.
+  */
+  const tick = `color-mix(in srgb, ${color} 12%, white)`;
+
+  /*
+    How much line is left between here and the stop it is heading for.
+
+    Drawn only for a service sitting on the rail itself. A bunched one is a
+    column over, and a dash on the rail beside it would look like it was
+    pointing on some other vehicle's behalf.
+  */
+  const legH = centreOf(placed.nextIndex) - y;
+  const marching = !stopped && !stale && placed.lane === 0 && legH > 6;
+
   const where = stopped && atStopName
     ? `at ${tidy(atStopName)}`
     : stopped
@@ -316,32 +378,60 @@ function TrainOnRail({
       : `approaching ${tidy(nextStopName)}`;
 
   return (
-    <Link
-      href={vehicle.tripId ? `/trips/${encodeURIComponent(vehicle.tripId)}` : '/map'}
-      aria-label={`${vehicle.tripNumber ?? VehicleWord(vehicle.vehicleType)}, ${where}${
-        late ? `, ${delayMin} minutes late` : ''
-      }${stale ? ', position out of date' : ''}`}
-      className="pointer-events-auto absolute grid -translate-y-1/2 place-items-center rounded-full tabular text-[10px] leading-none font-bold shadow-sm"
-      style={{
-        top: y,
-        left: RAIL_X - LANE_W / 2 + placed.lane * LANE_STEP,
-        width: LANE_W,
-        height: 22,
-        background: tone,
-        color: ink,
-        // Dashed and drained when the position is minutes old, exactly as the
-        // map does it: still the best answer there is, no longer a live one.
-        border: stale ? '1.5px dashed var(--color-warn-500)' : `1.5px solid ${tone}`,
-        opacity: stale ? 0.7 : 1,
-        transition: ease > 0 ? `top ${ease}ms linear` : 'none',
-        // Opted out of the fade so a moving train is not also a flickering one.
-        zIndex: 2,
-      }}
-      // Not decorative: it is the whole point of the diagram, so it is
-      // announced rather than hidden, and the label above says where it is.
-      title={where}
-    >
-      {!mounted ? null : (vehicle.tripNumber ?? '•')}
-    </Link>
+    <>
+      {marching ? (
+        <span
+          aria-hidden
+          className="ld-leg absolute rounded-full"
+          style={
+            {
+              top: y,
+              left: RAIL_X - 2,
+              width: 4,
+              height: legH,
+              zIndex: 1,
+              '--ld-ink': tick,
+            } as React.CSSProperties
+          }
+        />
+      ) : null}
+      <Link
+        href={vehicle.tripId ? `/trips/${encodeURIComponent(vehicle.tripId)}` : '/map'}
+        aria-label={`${vehicle.tripNumber ?? VehicleWord(vehicle.vehicleType)}, ${where}${
+          late ? `, ${delayMin} minutes late` : ''
+        }${stale ? ', position out of date' : ''}`}
+        // ld-pop runs once, when the capsule mounts: a service joining the
+        // line grows into place instead of blinking into existence. ld-live
+        // is the slow breath that says this position is current, and is the
+        // one thing a stale capsule does not get.
+        className={`ld-pop pointer-events-auto absolute grid -translate-y-1/2 place-items-center rounded-full tabular text-[10px] leading-none font-bold shadow-sm ${
+          stale ? '' : 'ld-live'
+        }`}
+        style={
+          {
+            top: y,
+            left: RAIL_X - LANE_W / 2 + placed.lane * LANE_STEP,
+            width: LANE_W,
+            height: 22,
+            background: tone,
+            color: ink,
+            '--ld-ink': halo,
+            // Dashed and drained when the position is minutes old, exactly as
+            // the map does it: still the best answer there is, no longer a
+            // live one.
+            border: stale ? '1.5px dashed var(--color-warn-500)' : `1.5px solid ${tone}`,
+            opacity: stale ? 0.7 : 1,
+            transition: ease > 0 ? `top ${ease}ms linear` : 'none',
+            // Opted out of the fade so a moving train is not also a flickering one.
+            zIndex: 2,
+          } as React.CSSProperties
+        }
+        // Not decorative: it is the whole point of the diagram, so it is
+        // announced rather than hidden, and the label above says where it is.
+        title={where}
+      >
+        {vehicle.tripNumber ?? '•'}
+      </Link>
+    </>
   );
 }
