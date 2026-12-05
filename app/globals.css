@@ -1091,3 +1091,40 @@ body {
   white-space: nowrap;
   box-shadow: var(--shadow-card);
 }
+
+/*
+ * Zoomed-out markers, sized to sit on a line rather than bury it.
+ *
+ * At regional zoom the map shows about a hundred and fifty vehicles over
+ * seven train corridors and thirty-seven bus ones. The icon was 20px inside
+ * 3px of padding and a border — 28px of furniture for a line drawn at 2px,
+ * so the network read as a scatter of dots with some colour behind it. At
+ * this size the vehicles sit on the corridors instead of hiding them, and
+ * the shape of the network survives.
+ *
+ * Only the collapsed form changes. Zoomed in, where there is room, the
+ * marker is exactly as it was.
+ */
+.gt-marker[data-compact='true'] .gt-marker-icon {
+  /*
+     Wider than tall, so a vehicle is a lozenge and a station is a circle.
+     Once stations took their own line's colour, a round vehicle marker and
+     a round station dot in the same colour on the same line were the same
+     object twice; shape is what tells them apart now, and it carries at
+     this size where a size difference would not.
+  */
+  width: 21px !important;
+  height: 13px !important;
+}
+.gt-marker[data-compact='true'] .gt-marker-glyph {
+  width: 10px;
+  height: 10px;
+}
+.gt-marker[data-compact='true'] {
+  padding: 2px !important;
+}
+/* The direction arrow scales with its marker or it swamps one this size. */
+.gt-marker[data-compact='true'] .gt-marker-arrow svg {
+  width: 9px;
+  height: 7.5px;
+}

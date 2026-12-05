@@ -11,6 +11,7 @@ import { VehicleSheet } from '@/components/vehicles/VehicleSheet';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { ModeIcon, readableOn, vehicleWord } from '@/components/ui/primitives';
 import { useActiveTrip } from '@/lib/client/activeTrip';
+import { DARK_LIFT, liftHex } from '@/lib/client/color';
 import { useTheme } from '@/lib/client/theme';
 import { useTransit } from '@/lib/client/useTransit';
 import { FRESH_MS, LOST_MS, fixAgeMs, markerMotion } from '@/lib/transit/liveness';
@@ -25,6 +26,9 @@ import type {
 } from '@/lib/transit/types';
 
 type ModeFilter = 'all' | VehicleType;
+
+/** The station colour for a stop no single train line can claim. */
+const DEFAULT_STATION = '#4f6939';
 
 interface MarkerEntry {
   marker: Marker;
@@ -444,6 +448,25 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
     [routes],
   );
 
+  /*
+    A station painted in the colour of the line that calls there, which is
+    how every transit map in the world says which line a stop is on.
+
+    Lifted toward white in the dark theme for the same reason the markers
+    are: Barrie's navy measures 0.04 relative luminance and the basemap
+    behind it is nearly as dark, so the unlifted dot is a hole rather than a
+    station. The light theme leaves the colour exactly as GO publishes it.
+  */
+  const stationTint = useMemo(() => {
+    const lift = resolved === 'dark' ? DARK_LIFT : 0;
+    const byRoute = new Map<string, string>();
+    for (const route of routes) {
+      if (route.type !== 'train') continue;
+      byRoute.set(route.id, liftHex(route.color ?? DEFAULT_STATION, lift));
+    }
+    return byRoute;
+  }, [routes, resolved]);
+
   const stationGeoJson = useMemo(
     () => ({
       type: 'FeatureCollection' as const,
@@ -455,6 +478,13 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           name: s.name,
           label: s.name.replace(/\s+GO(\s+Bus)?$/i, ''),
           isStation: s.modes.includes('train') ? 1 : 0,
+          // One line calling here names the colour. None or several and
+          // there is no single line to name, so it keeps the neutral one —
+          // several is an interchange and is drawn white anyway.
+          tint:
+            s.routeIds.filter((id) => stationTint.has(id)).length === 1
+              ? stationTint.get(s.routeIds.find((id) => stationTint.has(id))!)!
+              : liftHex(DEFAULT_STATION, resolved === 'dark' ? DARK_LIFT : 0),
           /*
             Where you can change trains, drawn the way every transit map
             draws it. Counted from the routes actually scheduled to call
@@ -466,7 +496,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         },
       })),
     }),
-    [stops, trainRouteIds],
+    [stops, trainRouteIds, stationTint, resolved],
   );
 
   const addStationLayers = useCallback(() => {
@@ -491,7 +521,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         paint: {
           'circle-radius': isStation ? (['case', inter, 7, 5.5] as unknown as number) : 3.5,
           'circle-color': isStation
-            ? (['case', inter, '#ffffff', '#4f6939'] as unknown as string)
+            ? (['case', inter, '#ffffff', ['get', 'tint']] as unknown as string)
             : resolved === 'dark'
               ? '#7f8b9e'
               : '#5a6579',
@@ -990,7 +1020,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         </div>
       </div>
 
-      <MapLegend routes={activeRoutes} showStations={showStations} />
+      <MapLegend routes={activeRoutes} showStations={showStations} showLines={showLines} />
 
       {following ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(1.5rem+var(--map-chrome-bottom,0px))] z-10 flex justify-center px-4">
@@ -1204,9 +1234,11 @@ const BUS_PATH =
 function MapLegend({
   routes,
   showStations,
+  showLines,
 }: {
   routes: TransitRoute[];
   showStations: boolean;
+  showLines: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { trip } = useActiveTrip();
@@ -1241,11 +1273,31 @@ function MapLegend({
             </p>
           ) : null}
 
-          {showStations ? (
+          {showLines ? (
             <p className="mt-2 flex items-center gap-2 text-tiny">
-              <span aria-hidden className="size-2 shrink-0 rounded-full bg-[var(--fg-faint)]" />
-              Station or stop
+              <span
+                aria-hidden
+                className="h-[3px] w-4 shrink-0 rounded-full bg-[var(--fg-muted)]"
+              />
+              The track the route runs on
             </p>
+          ) : null}
+
+          {showStations ? (
+            <>
+              <p className="mt-2 flex items-center gap-2 text-tiny">
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-[var(--fg-faint)]" />
+                Station or stop
+              </p>
+              <p className="mt-2 flex items-center gap-2 text-tiny">
+                <span
+                  aria-hidden
+                  className="size-2.5 shrink-0 rounded-full bg-white"
+                  style={{ boxShadow: '0 0 0 2px var(--fg)' }}
+                />
+                Change trains here
+              </p>
+            </>
           ) : null}
         </div>
       ) : null}
