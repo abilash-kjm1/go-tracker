@@ -196,6 +196,13 @@ function style(palette: Palette): StyleSpecification {
         source: 'shortbread',
         'source-layer': 'place_labels',
         minzoom: 6,
+        /*
+          And gone again once you are close enough for station names to
+          matter. Past this zoom "Mississauga" is not telling anyone
+          anything they cannot see, and it is one more word lying across a
+          corridor.
+        */
+        maxzoom: 13,
         filter: kinds('city', 'town', 'state_capital', 'capital'),
         layout: {
           'text-field': ['get', 'name'],

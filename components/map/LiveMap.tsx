@@ -514,6 +514,52 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
     return byRoute;
   }, [routes, resolved]);
 
+  /*
+    Which side of the track each station's name goes on.
+
+    Every label used to sit directly under its dot, which is fine until the
+    track runs north to south — and most of GO does. Then "under the dot" is
+    on the line, and the name lies along the corridor it is naming.
+
+    So the name goes perpendicular to the track: beside a line running up
+    the screen, below one running across it. The angle comes from the
+    route's own geometry, measured at the nearest point to the station, so
+    it follows the real curve of the corridor rather than a guess.
+  */
+  const stationSide = useMemo(() => {
+    const side = new Map<string, 'left' | 'top'>();
+    if (!lines.length) return side;
+    const byId = new Map(lines.map((l) => [l.id, l]));
+
+    for (const stop of stops) {
+      let bestSq = Infinity;
+      let bestAngle = 0;
+      for (const routeId of stop.routeIds) {
+        const line = byId.get(routeId);
+        if (!line) continue;
+        for (let i = 1; i < line.points.length; i++) {
+          const a = line.points[i - 1];
+          const b = line.points[i];
+          const sq = sqSegDist(stop.lon, stop.lat, a, b);
+          if (sq < bestSq) {
+            bestSq = sq;
+            // Longitude is compressed at this latitude; without the
+            // correction a diagonal corridor measures as flatter than it is.
+            bestAngle = Math.abs(
+              (Math.atan2((b[1] - a[1]) * LAT_PER_LON, b[0] - a[0]) * 180) / Math.PI,
+            );
+          }
+        }
+      }
+      if (bestSq === Infinity) continue;
+      // Within 35 degrees of horizontal the track runs across the screen and
+      // the clear space is above or below. Otherwise it is to the side.
+      const flat = bestAngle < 35 || bestAngle > 145;
+      side.set(stop.id, flat ? 'top' : 'left');
+    }
+    return side;
+  }, [stops, lines]);
+
   const stationGeoJson = useMemo(
     () => ({
       type: 'FeatureCollection' as const,
@@ -540,10 +586,23 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           */
           interchange:
             s.routeIds.filter((id) => trainRouteIds.has(id)).length >= 2 ? 1 : 0,
+          // 'top' anchors the text's top edge at the dot, so the name sits
+          // below it; 'left' sits it to the right. Both are off the track.
+          side: stationSide.get(s.id) ?? 'top',
+          /*
+            Collision order. Where two names cannot both fit, the one that
+            matters wins: an interchange over a station, a station over a
+            bus stop. Lower sorts first, and first drawn is kept.
+          */
+          rank: s.routeIds.filter((id) => trainRouteIds.has(id)).length >= 2
+            ? 0
+            : s.modes.includes('train')
+              ? 1
+              : 2,
         },
       })),
     }),
-    [stops, trainRouteIds, stationTint, resolved],
+    [stops, trainRouteIds, stationTint, resolved, stationSide],
   );
 
   const addStationLayers = useCallback(() => {
@@ -594,14 +653,21 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         'text-field': ['get', 'label'],
         'text-font': ['noto_sans_bold'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 9, 10.5, 13, 12.5],
-        'text-anchor': 'top',
-        'text-offset': [0, 0.8],
+        'text-anchor': ['get', 'side'],
+        'text-offset': offsetForSide,
+        'text-padding': 4,
         'text-optional': true,
+        'symbol-sort-key': ['get', 'rank'],
       },
       paint: {
-        'text-color': resolved === 'dark' ? '#eceff4' : '#1f2735',
-        'text-halo-color': resolved === 'dark' ? '#171a16' : '#ffffff',
-        'text-halo-width': 1.8,
+        'text-color': resolved === 'dark' ? '#EDF1F6' : '#1F1E1B',
+        /*
+          The halo is the map's own ground, thick enough to knock a clean
+          hole in a corridor where a name has to cross one. Any other colour
+          and the gap reads as a break in the service.
+        */
+        'text-halo-color': basemapBackground(resolved),
+        'text-halo-width': 2.4,
       },
     });
     map.addLayer({
@@ -614,14 +680,16 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         'text-field': ['get', 'label'],
         'text-font': ['noto_sans_regular'],
         'text-size': 11,
-        'text-anchor': 'top',
-        'text-offset': [0, 0.7],
+        'text-anchor': ['get', 'side'],
+        'text-offset': offsetForSide,
+        'text-padding': 4,
         'text-optional': true,
+        'symbol-sort-key': ['get', 'rank'],
       },
       paint: {
-        'text-color': resolved === 'dark' ? '#b7c0cf' : '#3a4557',
-        'text-halo-color': resolved === 'dark' ? '#171a16' : '#ffffff',
-        'text-halo-width': 1.5,
+        'text-color': resolved === 'dark' ? '#9AA5B3' : '#5B574F',
+        'text-halo-color': basemapBackground(resolved),
+        'text-halo-width': 2,
       },
     });
 
@@ -1378,7 +1446,14 @@ function createMarkerEl(
   el.className = 'gt-marker';
   el.dataset.compact = compact ? 'true' : 'false';
   /*
-    No `position` here, ever.
+    No chrome, and no `position`, ever.
+
+    The pill this used to be — background, border, shadow, padding — existed
+    to hold a three-line label: route, destination, lateness. Zoomed in to a
+    street, a dozen of those pile on each other and on the corridor they are
+    running along, and the thing you came to see is underneath them. The
+    marker is an arrowhead at every zoom now; everything the label said is
+    one tap away in the sheet, and still on the marker for a screen reader.
 
     MapLibre places a marker by writing a translate transform onto this
     very element, and that only lands where it should while the element is
@@ -1388,11 +1463,50 @@ function createMarkerEl(
     Ontario. Anything inside the marker that needs a positioned ancestor
     hangs off .gt-marker-icon instead, which has one already.
   */
+  // Padding, not size: the arrowhead stays 24px but the thing you have to
+  // hit is 44, which is the smallest target a thumb should be asked for.
+  // It is symmetrical, so the marker stays centred on its position.
   el.style.cssText =
-    'display:flex;align-items:center;gap:6px;padding:3px 8px 3px 4px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-elevated);box-shadow:var(--shadow-card);font:600 11px/1 var(--font-sans);color:var(--fg);cursor:pointer;transition:transform .15s ease;white-space:nowrap';
+    'display:flex;align-items:center;padding:10px;border:0;background:none;cursor:pointer;transition:transform .15s ease';
   updateMarkerEl(el, vehicle, course, lineColor, mine);
   return el;
 }
+
+/** Degrees of latitude per degree of longitude at 43.6N. */
+const LAT_PER_LON = 0.726;
+
+/** Squared distance from a point to a segment, in corrected degrees. */
+function sqSegDist(
+  lon: number,
+  lat: number,
+  a: [number, number],
+  b: [number, number],
+): number {
+  let x = a[0];
+  let y = a[1] / LAT_PER_LON;
+  let dx = b[0] - x;
+  let dy = b[1] / LAT_PER_LON - y;
+  const py = lat / LAT_PER_LON;
+  if (dx !== 0 || dy !== 0) {
+    const t = ((lon - x) * dx + (py - y) * dy) / (dx * dx + dy * dy);
+    if (t > 1) {
+      x = b[0];
+      y = b[1] / LAT_PER_LON;
+    } else if (t > 0) {
+      x += dx * t;
+      y += dy * t;
+    }
+  }
+  return (lon - x) ** 2 + (py - y) ** 2;
+}
+
+/** Where the name sits once its anchor has decided which side it is on. */
+const offsetForSide = [
+  'case',
+  ['==', ['get', 'side'], 'left'],
+  ['literal', [0.9, 0]],
+  ['literal', [0, 0.8]],
+] as unknown as [number, number];
 
 /** Compass bearing between two positions, for the direction-of-travel arrow. */
 function bearing(from: [number, number], to: [number, number]): number | null {
@@ -1482,27 +1596,8 @@ function updateMarkerEl(
     <span class="gt-marker-icon" style="position:relative;display:grid;place-items:center;width:24px;height:24px;flex:none">
       <svg viewBox="-12 -12 24 24" width="24" height="24" aria-hidden>${body}</svg>
       ${code}
-    </span>
-    <span class="gt-marker-label" style="display:flex;flex-direction:column;gap:1px;align-items:flex-start">
-      <span>${
-        mine
-          ? `<span style="color:#0a7a45;font-weight:800">YOUR TRIP</span> · ${escapeHtml(
-              vehicle.routeName ?? vehicle.serviceName ?? 'GO',
-            )}`
-          : escapeHtml(vehicle.routeName ?? vehicle.serviceName ?? 'GO')
-      }</span>
-      <span style="font-weight:500;color:var(--fg-muted)">${escapeHtml(
-        vehicle.destination ?? '',
-      )}</span>
-      ${late ? `<span style="font-weight:700;color:var(--color-warn-500)">+${delayMin} min late</span>` : ''}
-      ${
-        stale
-          ? `<span style="font-weight:700;color:var(--color-warn-500)">last seen ${escapeHtml(
-              formatAge(vehicle.updatedAt),
-            )}</span>`
-          : ''
-      }
     </span>`;
+
   el.setAttribute(
     'aria-label',
     `${vehicle.vehicleType === 'bus' ? 'GO Bus' : 'GO Train'} ${vehicle.routeName ?? ''} to ${

@@ -558,17 +558,9 @@ body {
   outline: none;
 }
 
-/* Vehicle markers collapse to their icon when the map is zoomed out. */
+/* The followed vehicle sits above the rest. */
 .gt-marker[data-followed='true'] {
-  padding: 3px !important;
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
   z-index: 3;
-}
-.gt-marker[data-compact='true'] .gt-marker-label,
-.gt-marker[data-followed='true'] .gt-marker-label {
-  display: none !important;
 }
 .gt-marker:hover {
   transform: scale(1.06);
@@ -814,21 +806,12 @@ body {
    The marker is the direction. A moving vehicle is an arrowhead pointing the
    way it is going; one reporting itself stopped is a plain dot; one whose
    fix has aged is the same shape in dashed outline. All three are drawn in
-   the SVG inside .gt-marker-icon, so this file only sizes them, stacks them
-   and decides what chrome goes around them.
+   the SVG inside .gt-marker-icon, so this file only sizes and stacks them.
 
-   Zoomed out there is no chrome at all. The pill -- background, border,
-   shadow -- exists to carry a text label, and with the label hidden it is a
-   box drawn around an arrow for no reason, at the one zoom where a hundred
-   and fifty of them bury the corridors underneath. */
-.gt-marker[data-compact='true'] {
-  padding: 0 !important;
-  background: transparent !important;
-  border-color: transparent !important;
-  box-shadow: none !important;
-}
+   There is no chrome around any of them -- see the note on the marker's
+   inline style for why the pill went.
 
-/* Buses are smaller and sit under the trains. GTFS gives every bus route the
+   Buses are smaller and sit under the trains. GTFS gives every bus route the
    same colour, so at equal size a hundred and fifty identical arrowheads
    bury the two dozen that are trains, and hue cannot separate them. */
 .gt-marker[data-compact='true'][data-mode='bus'] .gt-marker-icon {
