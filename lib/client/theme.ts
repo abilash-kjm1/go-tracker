@@ -6,10 +6,12 @@ export type ThemePreference = 'light' | 'dark' | 'system';
 
 const KEY = 'gotracker:theme';
 
+/**
+ * The attribute always holds the theme in force, never "system", so the
+ * stylesheet has one dark theme to describe instead of two copies of it.
+ */
 export function applyTheme(pref: ThemePreference) {
-  const root = document.documentElement;
-  if (pref === 'system') root.removeAttribute('data-theme');
-  else root.setAttribute('data-theme', pref);
+  document.documentElement.setAttribute('data-theme', resolvedTheme(pref));
 }
 
 export function resolvedTheme(pref: ThemePreference): 'light' | 'dark' {
@@ -32,11 +34,14 @@ export function useTheme() {
     setPreference(pref);
     setResolved(resolvedTheme(pref));
 
+  }, []);
+
+  useEffect(() => {
     const media = window.matchMedia('(prefers-color-scheme: dark)');
-    const onChange = () => setResolved(resolvedTheme(pref));
+    const onChange = () => setResolved(resolvedTheme(preference));
     media.addEventListener('change', onChange);
     return () => media.removeEventListener('change', onChange);
-  }, []);
+  }, [preference]);
 
   const update = useCallback((pref: ThemePreference) => {
     setPreference(pref);
@@ -52,5 +57,8 @@ export function useTheme() {
   return { preference, resolved, setPreference: update };
 }
 
-/** Inlined in <head> so the first paint already has the right colours. */
-export const THEME_BOOTSTRAP = `(function(){try{var t=localStorage.getItem('${KEY}');if(t==='dark'||t==='light'){document.documentElement.setAttribute('data-theme',t);}}catch(e){}})();`;
+/**
+ * Inlined in <head> so the first paint already has the right colours, and
+ * left listening so a phone that goes dark at sunset takes the app with it.
+ */
+export const THEME_BOOTSTRAP = `(function(){var d=document.documentElement,m=window.matchMedia('(prefers-color-scheme: dark)');function a(){var t=null;try{t=localStorage.getItem('${KEY}')}catch(e){}d.setAttribute('data-theme',t==='dark'||t==='light'?t:m.matches?'dark':'light')}a();try{m.addEventListener('change',a)}catch(e){}})();`;

@@ -41,6 +41,38 @@ export function ModeIcon({ type, className }: { type: VehicleType; className?: s
   );
 }
 
+/** The same two vehicles in outline, for sitting on a solid chip of colour. */
+export function VehicleGlyph({ type, className }: { type?: VehicleType; className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 20 20"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.7"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden
+    >
+      {type === 'bus' ? (
+        <>
+          <rect x="2.5" y="4" width="15" height="10" rx="2.2" />
+          <path d="M2.5 9h15M10 4v5" />
+          <circle cx="6.2" cy="14.6" r="1.6" fill="currentColor" />
+          <circle cx="13.8" cy="14.6" r="1.6" fill="currentColor" />
+        </>
+      ) : (
+        <>
+          <rect x="4" y="2.5" width="12" height="12" rx="3" />
+          <path d="M4 8h12M6.2 17.5l1.5-3M13.8 17.5l-1.5-3" />
+          <circle cx="7.4" cy="11.3" r="0.9" fill="currentColor" />
+          <circle cx="12.6" cy="11.3" r="0.9" fill="currentColor" />
+        </>
+      )}
+    </svg>
+  );
+}
+
 export function ModeLabel({ type }: { type: VehicleType }) {
   return <>{type === 'train' ? 'GO Train' : type === 'bus' ? 'GO Bus' : 'GO service'}</>;
 }
@@ -64,7 +96,7 @@ export function Pill({
         else. These are the greens, ambers and reds a rider already knows.
       */
       className={clsx(
-        'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-mini font-semibold tracking-wide uppercase',
+        'inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-tiny font-semibold whitespace-nowrap',
         tone === 'neutral' && 'bg-[var(--bg-sunken)] text-[var(--fg-muted)]',
         tone === 'ok' && 'bg-[var(--status-live-bg)] text-[var(--status-live-fg)]',
         tone === 'warn' && 'bg-[var(--status-delayed-bg)] text-[var(--status-delayed-fg)]',
@@ -105,7 +137,7 @@ function luminanceOf(hex: string): number {
 
 const contrast = (a: number, b: number) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
 
-const INK = '#13170f';
+const INK = '#0c1b2e';
 const INK_LUM = luminanceOf(INK);
 
 export function readableOn(background: string): string {
@@ -160,7 +192,7 @@ export function RouteBadge({
       )}
       // Fill and ink decided together: GO's line colour is kept as it is
       // wherever an ink can be read on it, which is every current line.
-      style={badgeColors(color ?? '#565e51')}
+      style={badgeColors(color ?? '#4a5a6e')}
       title={type === 'bus' ? `GO Bus route ${code}` : `GO Train line ${code}`}
     >
       {code}
@@ -176,7 +208,7 @@ export function ExpressBadge({ className }: { className?: string }) {
   return (
     <span
       className={clsx(
-        'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-micro font-bold tracking-wide uppercase',
+        'inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 text-mini font-semibold',
         className,
       )}
       style={{

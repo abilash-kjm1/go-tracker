@@ -60,7 +60,7 @@ export function SignalShortcutSettings() {
       {!hidden ? (
         <>
           <div>
-            <p className="mb-2 text-tiny font-semibold tracking-wide text-faint uppercase">
+            <p className="mb-2 text-tiny font-medium text-faint">
               Stations it opens
             </p>
 

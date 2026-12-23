@@ -7,7 +7,7 @@ import { LineAlertToggle } from '@/components/routes/LineAlertToggle';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { ModeIcon, Pill, RouteBadge, Segmented, StarButton } from '@/components/ui/primitives';
 import { useFavorites } from '@/lib/client/favorites';
-import { useTransit } from '@/lib/client/useTransit';
+import { useLiveVehicles } from '@/lib/client/useLiveVehicles';
 import type { LiveVehicle, TransitRoute } from '@/lib/transit/types';
 
 interface RoutePattern {
@@ -33,7 +33,7 @@ export function RouteScreen({
   const starred = isFavorite('route', route.id);
   const [dir, setDir] = useState(0);
 
-  const { data: vehicles, meta, freshness } = useTransit<LiveVehicle[]>(
+  const { data: vehicles, meta, freshness } = useLiveVehicles(
     `/api/transit/vehicles/live?routeId=${encodeURIComponent(route.id)}`,
     { intervalMs: 20_000 },
   );
@@ -72,7 +72,7 @@ export function RouteScreen({
 
       <section className="mb-5">
         <div className="mb-2 flex items-center justify-between gap-2">
-          <h2 className="text-mini font-semibold tracking-wide text-faint uppercase">
+          <h2 className=" section-title">
             In service now
           </h2>
           <LiveIndicator freshness={freshness} updatedAt={meta?.updatedAt ?? null} compact />
@@ -87,7 +87,7 @@ export function RouteScreen({
         ) : (
           <ul className="space-y-2">
             {live.map((vehicle) => {
-              const delayMin = vehicle.delaySeconds != null ? Math.round(vehicle.delaySeconds / 60) : 0;
+              const delayMin = vehicle.delaySeconds != null ? Math.trunc(vehicle.delaySeconds / 60) : 0;
               return (
                 <li key={vehicle.id}>
                   <Link
@@ -124,7 +124,7 @@ export function RouteScreen({
       {pattern ? (
         <section className="pb-8">
           <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-mini font-semibold tracking-wide text-faint uppercase">
+            <h2 className=" section-title">
               The line right now
             </h2>
             {patterns.length > 1 ? (

@@ -19,7 +19,7 @@ export function VehicleSheet({
   const now = useTicker(5_000);
   if (!vehicle) return null;
 
-  const delayMin = vehicle.delaySeconds != null ? Math.round(vehicle.delaySeconds / 60) : null;
+  const delayMin = vehicle.delaySeconds != null ? Math.trunc(vehicle.delaySeconds / 60) : null;
   const late = delayMin != null && delayMin >= 1;
 
   // The map's own threshold: past this the fix is history, not a position,
@@ -59,7 +59,7 @@ export function VehicleSheet({
             className="rounded-xl px-3 py-2 text-small"
             style={{ background: 'var(--status-delayed-bg)', color: 'var(--status-delayed-fg)' }}
           >
-            No position reported for {formatAge(vehicle.updatedAt, now)}. The marker shows
+            No position reported for {formatAge(vehicle.updatedAt, now).replace(/ ago$/, '')}. The marker shows
             where it last said it was, not where it is now.
           </p>
         ) : null}
@@ -73,24 +73,24 @@ export function VehicleSheet({
         <dl className="grid grid-cols-2 gap-x-4 gap-y-4 text-sm">
           {vehicle.nextStopName ? (
             <div className="col-span-2">
-              <dt className="text-mini font-semibold tracking-wide text-faint uppercase">Next stop</dt>
+              <dt className="text-tiny font-medium text-faint">Next stop</dt>
               <dd className="mt-0.5 text-body font-medium">{vehicle.nextStopName}</dd>
             </div>
           ) : null}
           {vehicle.detail ? (
             <div className="col-span-2">
-              <dt className="text-mini font-semibold tracking-wide text-faint uppercase">Status</dt>
+              <dt className="text-tiny font-medium text-faint">Status</dt>
               <dd className="mt-0.5">{vehicle.detail}</dd>
             </div>
           ) : null}
           {vehicle.vehicleLabel ? (
             <div>
-              <dt className="text-mini font-semibold tracking-wide text-faint uppercase">Vehicle</dt>
+              <dt className="text-tiny font-medium text-faint">Vehicle</dt>
               <dd className="mt-0.5 tabular">{vehicle.vehicleLabel}</dd>
             </div>
           ) : null}
           <div>
-            <dt className="text-mini font-semibold tracking-wide text-faint uppercase">Updated</dt>
+            <dt className="text-tiny font-medium text-faint">Updated</dt>
             <dd className="mt-0.5" style={stale ? { color: 'var(--status-delayed-fg)' } : undefined}>
               {formatAge(vehicle.updatedAt, now)}
             </dd>

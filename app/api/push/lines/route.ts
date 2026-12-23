@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { envelope, fail, handleError, ok, rateLimit } from '@/lib/transit/api';
 import { pushConfigured } from '@/lib/transit/platformWatch';
 import { cleanSubscription, deviceStoreSurvives, saveDevice } from '@/lib/transit/pushDevice';
+import { stableRouteId } from '@/lib/transit/routeId';
 import { MAX_LINES, addLineWatch, dropLineWatch, lineWatchesFor } from '@/lib/transit/lineWatch';
 
 export const dynamic = 'force-dynamic';
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
     const already = await lineWatchesFor(subscription.endpoint);
     if (
       already.length >= MAX_LINES &&
-      !already.some((w) => w.routeId === body.routeId)
+      !already.some((w) => w.routeId === stableRouteId(body.routeId))
     ) {
       return fail(`You can follow up to ${MAX_LINES} lines. Unfollow one first.`, 409);
     }

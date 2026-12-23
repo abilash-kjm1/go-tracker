@@ -319,7 +319,7 @@ function TrainOnRail({
     setEase(teleported ? 0 : durationMs);
   }, [vehicle.updatedAt, vehicle.latitude, vehicle.longitude]);
 
-  const delayMin = vehicle.delaySeconds != null ? Math.round(vehicle.delaySeconds / 60) : 0;
+  const delayMin = vehicle.delaySeconds != null ? Math.trunc(vehicle.delaySeconds / 60) : 0;
   const late = delayMin >= 2;
   const stale = isStaleFix(vehicle.updatedAt);
   const stopped = vehicle.isMoving === false;
@@ -335,7 +335,7 @@ function TrainOnRail({
   */
   const paint = late
     ? { background: 'var(--color-warn-500)', color: 'var(--on-warn)' }
-    : badgeColors(color.startsWith('#') ? color : '#565e51');
+    : badgeColors(color.startsWith('#') ? color : '#4a5a6e');
   const tone = paint.background;
   const ink = paint.color;
 

@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { VehicleGlyph } from '@/components/ui/primitives';
 
 /**
  * A stop or line that does not exist — usually an old link, or a station GO has
@@ -7,12 +8,12 @@ import Link from 'next/link';
  */
 export default function NotFound() {
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 px-4 py-16 text-center pt-safe">
+    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 px-4 pt-safe-20 pb-16 text-center">
       <span
         aria-hidden
-        className="grid size-14 place-items-center rounded-2xl bg-[var(--bg-sunken)] text-[26px] text-[var(--fg-faint)]"
+        className="grid size-14 place-items-center rounded-2xl bg-[var(--bg-sunken)] text-[var(--fg-muted)]"
       >
-        🚉
+        <VehicleGlyph type="train" className="size-7" />
       </span>
 
       <div>

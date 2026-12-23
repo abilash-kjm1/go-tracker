@@ -308,8 +308,8 @@ export async function showTestNotification(): Promise<void> {
   const registration = await swReady(4000);
   await registration.showNotification('Notifications are working', {
     body: 'This is how GO Tracker will reach you when a platform is posted.',
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: '/icons/icon-192.png?v=2',
+    badge: '/icons/icon-192.png?v=2',
     tag: 'gotracker-test',
   });
 }

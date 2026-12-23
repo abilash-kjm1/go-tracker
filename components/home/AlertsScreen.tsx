@@ -1,8 +1,8 @@
 'use client';
 
-import clsx from 'clsx';
+import Link from 'next/link';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
-import { EmptyState, ModeIcon, Skeleton } from '@/components/ui/primitives';
+import { EmptyState, ModeIcon, Pill, Skeleton } from '@/components/ui/primitives';
 import { useTransit } from '@/lib/client/useTransit';
 import type { TransitAlert } from '@/lib/transit/types';
 
@@ -48,26 +48,20 @@ export function AlertsScreen() {
 
       <ul className="space-y-2">
         {data?.map((alert) => (
-          <li
-            key={alert.id}
-            className={clsx(
-              'rounded-2xl border px-4 py-3.5 hairline',
-              alert.severity === 'severe' ? 'bg-alert-500/8' : 'bg-[var(--bg-elevated)]',
-            )}
-          >
-            <div className="flex items-center gap-2">
-              <ModeIcon type={alert.vehicleType ?? 'unknown'} className="size-5 text-[var(--fg-muted)]" />
-              <h2 className="min-w-0 flex-1 truncate font-semibold">{alert.title}</h2>
-              <span
-                className={clsx(
-                  'text-mini font-semibold tracking-wide uppercase',
-                  alert.severity === 'severe' ? 'text-alert-500' : 'text-warn-500',
-                )}
-              >
-                {alert.severity === 'severe' ? 'Major delay' : 'Delay'}
+          <li key={alert.id} className="animate-rise">
+            <Link
+              href={alert.scope.id ? `/routes/${encodeURIComponent(alert.scope.id)}` : '/map'}
+              className="block rounded-2xl border bg-[var(--bg-elevated)] px-4 py-3.5 hairline hover:bg-[var(--bg-hover)]"
+            >
+              <span className="flex items-center gap-2.5">
+                <ModeIcon type={alert.vehicleType ?? 'unknown'} className="size-5 text-[var(--fg-muted)]" />
+                <h2 className="min-w-0 flex-1 truncate text-[17px] font-semibold">{alert.title}</h2>
+                <Pill tone={alert.severity === 'severe' ? 'bad' : 'warn'}>
+                  {alert.severity === 'severe' ? 'Major delay' : 'Delay'}
+                </Pill>
               </span>
-            </div>
-            <p className="mt-1.5 text-sm text-muted">{alert.body}</p>
+              <span className="mt-1.5 block text-ui text-muted">{alert.body}</span>
+            </Link>
           </li>
         ))}
       </ul>

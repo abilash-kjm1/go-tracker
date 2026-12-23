@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { CALM_MS, type LineWatch, decideLine, lineMessage } from '@/lib/transit/lineWatch';
+import { stableRouteId } from '@/lib/transit/routeId';
 import type { TransitAlert } from '@/lib/transit/types';
 
 const NOW = Date.parse('2026-10-18T12:00:00.000Z');
@@ -115,5 +116,19 @@ describe('lineMessage', () => {
   it('falls back to the alerts page when the route has no id', () => {
     const scopeless = alert({ scope: { kind: 'route', name: 'Milton' } });
     expect(lineMessage(scopeless, 'Milton').url).toBe('/alerts');
+  });
+});
+
+describe('a line across a timetable change', () => {
+  it('still matches a watch saved under the previous timetable\'s id', () => {
+    const now = decideLine(watch({ routeId: '09261126-30' }), [
+      alert({ scope: { kind: 'route', id: '30', label: 'Kitchener / Vaughan' } as TransitAlert['scope'] }),
+    ], NOW);
+    expect(now.do).toBe('notify');
+  });
+  it('drops only the dated prefix', () => {
+    expect(stableRouteId('11260127-LW')).toBe('LW');
+    expect(stableRouteId('LW')).toBe('LW');
+    expect(stableRouteId('96')).toBe('96');
   });
 });

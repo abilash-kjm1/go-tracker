@@ -2,8 +2,7 @@
 
 import clsx from 'clsx';
 import { formatAge } from '@/lib/transit/time';
-import { useTicker } from '@/lib/client/useTransit';
-import type { DataFreshness } from '@/lib/transit/types';
+import { useTicker, type Freshness } from '@/lib/client/useTransit';
 
 /**
  * The app's honesty control. Cached or delayed data is never dressed up as
@@ -15,7 +14,7 @@ export function LiveIndicator({
   compact = false,
   className,
 }: {
-  freshness: DataFreshness;
+  freshness: Freshness;
   updatedAt: string | null;
   compact?: boolean;
   className?: string;
@@ -27,22 +26,24 @@ export function LiveIndicator({
       ? 'text-signal-600 dark:text-signal-300'
       : freshness === 'stale'
         ? 'text-warn-500'
-        : freshness === 'scheduled'
+        : freshness === 'scheduled' || freshness === 'checking'
           ? 'text-[var(--fg-muted)]'
           : 'text-alert-500';
 
   const label =
     freshness === 'live'
-      ? 'LIVE'
+      ? 'Live'
       : freshness === 'stale'
-        ? 'DATA DELAYED'
+        ? 'Data delayed'
         : freshness === 'scheduled'
-          ? 'SCHEDULED'
-          : 'LIVE DATA UNAVAILABLE';
+          ? 'Timetable'
+          : freshness === 'checking'
+            ? 'Checking'
+            : 'Live data unavailable';
 
   return (
     <span
-      className={clsx('inline-flex items-center gap-1.5 text-mini font-semibold tracking-wide', tone, className)}
+      className={clsx('inline-flex items-center gap-1.5 text-small font-semibold whitespace-nowrap', tone, className)}
       aria-live="polite"
     >
       <span
@@ -50,14 +51,14 @@ export function LiveIndicator({
           'size-1.5 rounded-full',
           freshness === 'live' && 'live-dot bg-signal-500',
           freshness === 'stale' && 'bg-warn-500',
-          freshness === 'scheduled' && 'bg-[var(--fg-faint)]',
+          (freshness === 'scheduled' || freshness === 'checking') && 'bg-[var(--fg-faint)]',
           freshness === 'unavailable' && 'bg-alert-500',
         )}
         aria-hidden
       />
       {label}
       {!compact && updatedAt ? (
-        <span className="font-normal text-[var(--fg-faint)]">· updated {formatAge(updatedAt, now)}</span>
+        <span className="font-normal text-[var(--fg-faint)]">updated {formatAge(updatedAt, now)}</span>
       ) : null}
     </span>
   );

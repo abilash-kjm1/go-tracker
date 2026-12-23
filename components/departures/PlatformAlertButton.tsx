@@ -10,7 +10,9 @@ import { usePlatformAlert, type PlatformAlertTarget } from '@/lib/client/platfor
 export function PlatformAlertButton({ target }: { target: PlatformAlertTarget }) {
   const { state, durable, watch, stop } = usePlatformAlert(target);
 
-  if (state === 'unsupported') return null;
+  // Blocked is explained once, under More, with the way out. A dead bell on
+  // every card of the board only made the board harder to read.
+  if (state === 'unsupported' || state === 'blocked') return null;
 
   const watching = state === 'watching';
   const label = watching
@@ -29,22 +31,19 @@ export function PlatformAlertButton({ target }: { target: PlatformAlertTarget })
           event.stopPropagation();
           void (watching ? stop() : watch());
         }}
-        disabled={state === 'asking' || state === 'blocked'}
+        disabled={state === 'asking'}
         className={
           watching
-            ? 'grid size-7 place-items-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)]'
-            : 'grid size-7 place-items-center rounded-full border text-[var(--fg-faint)] hairline'
+            ? 'relative grid size-8 after:absolute after:-inset-1.5 place-items-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)]'
+            : 'relative grid size-8 after:absolute after:-inset-1.5 place-items-center rounded-full border text-[var(--fg-faint)] hairline'
         }
       >
         <BellIcon filled={watching} />
       </button>
       {watching && !durable ? (
-        <span className="text-center text-[7.5px] leading-tight text-[var(--color-warn-500)]">
+        <span className="text-center text-micro leading-tight text-[var(--color-warn-500)]">
           not saved
         </span>
-      ) : null}
-      {state === 'blocked' ? (
-        <span className="text-center text-[7.5px] leading-tight text-faint">blocked</span>
       ) : null}
     </span>
   );

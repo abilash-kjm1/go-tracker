@@ -219,8 +219,8 @@ export async function deliverAlert(title: string, body: string, tag: string, url
     body,
     tag,
     renotify: true,
-    icon: '/icons/icon-192.png',
-    badge: '/icons/icon-192.png',
+    icon: '/icons/icon-192.png?v=2',
+    badge: '/icons/icon-192.png?v=2',
     vibrate: [220, 120, 220],
     data: { url: url ?? '/' },
   };

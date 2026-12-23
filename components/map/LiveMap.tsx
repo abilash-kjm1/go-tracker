@@ -12,9 +12,12 @@ import { VehicleSheet } from '@/components/vehicles/VehicleSheet';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { ModeIcon, Segmented, vehicleWord } from '@/components/ui/primitives';
 import { useActiveTrip } from '@/lib/client/activeTrip';
+import { motionLabel } from '@/lib/client/motion';
+import { useLiveTrip } from '@/lib/client/useLiveTrip';
+import { useCurrentLeg } from '@/lib/client/useCurrentLeg';
 import { DARK_LIFT, liftHex } from '@/lib/client/color';
 import { useTheme } from '@/lib/client/theme';
-import { useTransit } from '@/lib/client/useTransit';
+import { useLiveVehicles } from '@/lib/client/useLiveVehicles';
 import { FRESH_MS, LOST_MS, fixAgeMs, markerMotion } from '@/lib/transit/liveness';
 import { formatAge, formatClockParts } from '@/lib/transit/time';
 import type {
@@ -48,7 +51,7 @@ export function runsToward(vehicle: LiveVehicle, direction: Direction): boolean 
 }
 
 /** The station colour for a stop no single train line can claim. */
-const DEFAULT_STATION = '#4f6939';
+const DEFAULT_STATION = '#0b4fd6';
 
 interface MarkerEntry {
   marker: Marker;
@@ -100,6 +103,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
   const followTripId = params.get('trip');
   // The journey in progress, so its vehicle stands out without being asked for.
   const { trip: activeTrip } = useActiveTrip();
+  const { leg: activeLeg } = useCurrentLeg(activeTrip);
   const myTripIds = useMemo(
     () => new Set((activeTrip?.legs ?? []).map((leg) => leg.tripId)),
     [activeTrip],
@@ -116,7 +120,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
   followingRef.current = following;
   const settleUntilRef = useRef(0);
 
-  const { data: vehicles, meta, freshness, error } = useTransit<LiveVehicle[]>(
+  const { data: vehicles, meta, freshness, error } = useLiveVehicles(
     '/api/transit/vehicles/live',
     { intervalMs: 15_000 },
   );
@@ -184,11 +188,8 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
   );
 
   // The trip being watched (followed, or tapped): its route and stops are drawn.
-  const focusTripId = following ?? selected?.tripId ?? activeTrip?.legs[0]?.tripId ?? null;
-  const { data: focusTrip } = useTransit<TripDetail>(
-    focusTripId ? `/api/transit/trips/${encodeURIComponent(focusTripId)}` : null,
-    { intervalMs: 20_000, enabled: Boolean(focusTripId) },
-  );
+  const focusTripId = following ?? selected?.tripId ?? activeLeg?.tripId ?? null;
+  const { data: focusTrip } = useLiveTrip(focusTripId);
   const focusRef = useRef<TripDetail | null>(null);
   focusRef.current = focusTrip && focusTrip.id === focusTripId ? focusTrip : null;
 
@@ -633,9 +634,9 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
               ? '#7f8b9e'
               : '#5a6579',
           'circle-stroke-color': isStation
-            ? (['case', inter, resolved === 'dark' ? '#0b0e0a' : '#1f2735', resolved === 'dark' ? '#171a16' : '#ffffff'] as unknown as string)
+            ? (['case', inter, resolved === 'dark' ? '#0a0f15' : '#1f2735', resolved === 'dark' ? '#0b1420' : '#ffffff'] as unknown as string)
             : resolved === 'dark'
-              ? '#171a16'
+              ? '#0b1420'
               : '#ffffff',
           'circle-stroke-width': isStation ? (['case', inter, 3, 1.5] as unknown as number) : 1.5,
         },
@@ -742,7 +743,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
       located.findIndex((st) => st.status === 'current'),
       located.findIndex((st) => st.status !== 'departed'),
     );
-    const color = trip?.routeColor ?? '#4f6939';
+    const color = trip?.routeColor ?? '#0b4fd6';
     const line = {
       type: 'Feature' as const,
       properties: {},
@@ -778,7 +779,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         source: 'focus-line',
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
-          'line-color': resolved === 'dark' ? '#171a16' : '#ffffff',
+          'line-color': resolved === 'dark' ? '#0b1420' : '#ffffff',
           'line-width': 9,
           'line-opacity': 0.9,
         },
@@ -803,7 +804,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
             '#9aa4b5',
             'next',
             '#8a5a08',
-            resolved === 'dark' ? '#171a16' : '#ffffff',
+            resolved === 'dark' ? '#0b1420' : '#ffffff',
           ],
           'circle-stroke-color': [
             'match',
@@ -831,7 +832,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         },
         paint: {
           'text-color': resolved === 'dark' ? '#ffffff' : '#111827',
-          'text-halo-color': resolved === 'dark' ? '#171a16' : '#ffffff',
+          'text-halo-color': resolved === 'dark' ? '#0b1420' : '#ffffff',
           'text-halo-width': 2,
         },
       });
@@ -1082,7 +1083,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         {
           // The sheet's collapsed height, plus the active-trip bar when
           // there is one, so the key and the follow card clear both.
-          '--map-chrome-bottom': activeTrip ? '11.25rem' : '7rem',
+          '--map-chrome-bottom': activeTrip ? '5rem' : '7rem',
           // Markers are outlined in the map's own ground so they separate
           // from whatever they are sitting on, including their own line.
           '--gt-ground': basemapBackground(resolved),
@@ -1105,10 +1106,15 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
             updatedAt={meta?.updatedAt ?? null}
             compact
           />
-          <span aria-hidden className="h-3 w-px bg-[var(--border)]" />
-          <span className="tabular text-tiny font-semibold text-muted">
-            {visible.length} shown
-          </span>
+          {/* Nothing has been counted yet while the first answer is on its way. */}
+          {vehicles ? (
+            <>
+              <span aria-hidden className="h-3 w-px bg-[var(--border)]" />
+              <span className="tabular text-tiny font-semibold text-muted">
+                {visible.length} shown
+              </span>
+            </>
+          ) : null}
         </div>
 
         {/*
@@ -1164,7 +1170,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         </div>
       </div>
 
-      <MapLegend routes={activeRoutes} showStations={showStations} showLines={showLines} />
+      <MapLegend routes={routes} showStations={showStations} showLines={showLines} />
 
       {following ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(1.5rem+var(--map-chrome-bottom,0px))] z-10 flex justify-center px-4">
@@ -1222,14 +1228,18 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         </div>
       ) : null}
 
-      <NearbySheet
-        onFocusStop={(lon, lat) => {
-          const map = mapRef.current;
-          if (!map) return;
-          setLocked(false);
-          map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 13), duration: 600 });
-        }}
-      />
+      {/* Already on a journey, the bottom edge belongs to the trip bar. The two
+          were stacked, and the bar covered the only words on this sheet. */}
+      {activeTrip ? null : (
+        <NearbySheet
+          onFocusStop={(lon, lat) => {
+            const map = mapRef.current;
+            if (!map) return;
+            setLocked(false);
+            map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 13), duration: 600 });
+          }}
+        />
+      )}
 
       <VehicleSheet vehicle={selected} onClose={() => setSelected(null)} />
     </div>
@@ -1254,7 +1264,7 @@ function FollowCard({
   const nextClock = next
     ? formatClockParts(next.estimatedDeparture ?? next.scheduledDeparture ?? next.scheduledArrival)
     : null;
-  const delayMin = vehicle.delaySeconds != null ? Math.round(vehicle.delaySeconds / 60) : 0;
+  const delayMin = vehicle.delaySeconds != null ? Math.trunc(vehicle.delaySeconds / 60) : 0;
   // "Moving" is a claim about now, and a four-minute-old fix cannot support
   // one. When the vehicle has gone quiet the card says that instead, because
   // a rider standing at a stop needs to know the difference between a bus
@@ -1281,7 +1291,7 @@ function FollowCard({
           </p>
           <p className="mt-0.5 text-muted">
             {delayMin >= 1 ? `${delayMin} min late` : 'On time'}
-            {stale ? '' : vehicle.isMoving === false ? ' · stopped' : ' · moving'}
+            {stale ? '' : `, ${motionLabel(vehicle, Date.now()).toLowerCase()}`}
           </p>
         </div>
         <button
@@ -1307,7 +1317,7 @@ function FollowCard({
       {next ? (
         <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-sunken)] px-3 py-2">
           <div className="min-w-0">
-            <p className="text-mini font-semibold tracking-wide text-faint uppercase">Next stop</p>
+            <p className="text-tiny font-medium text-faint">Next stop</p>
             <p className="truncate font-semibold">{next.stopName.replace(/\s+GO(\s+Bus)?$/i, '')}</p>
           </div>
           <div className="shrink-0 text-right">
@@ -1373,32 +1383,56 @@ function MapLegend({
 }) {
   const [open, setOpen] = useState(false);
   const { trip } = useActiveTrip();
+  // Every bus route wears the same orange, so they are one entry and not
+  // thirty; a train line is worth naming because its colour is its own.
+  const trains = routes.filter((route) => route.type === 'train');
+  const bus = routes.find((route) => route.type === 'bus');
 
   return (
     <div className="pointer-events-none absolute bottom-[calc(6rem+var(--map-chrome-bottom,0px))] left-3 z-10 flex flex-col items-start gap-1.5">
       {open ? (
-        <div className="pointer-events-auto max-h-[46vh] w-[200px] overflow-y-auto rounded-2xl p-3 surface">
-          <p className="pb-2 text-micro font-bold tracking-wide text-faint uppercase">On this map</p>
+        <div className="pointer-events-auto max-h-[46vh] w-[236px] overflow-y-auto rounded-2xl p-3 surface">
+          <p className="pb-2 text-tiny font-medium text-faint">On this map</p>
 
           <ul className="space-y-1.5">
-            {routes.slice(0, 9).map((route) => (
+            {[...trains, ...(bus ? [{ ...bus, name: 'GO buses' }] : [])].map((route) => (
               <li key={route.id} className="flex items-center gap-2 text-tiny">
                 <span
                   aria-hidden
                   className="size-2.5 shrink-0 rounded-full"
-                  style={{ background: route.color ?? '#565e51' }}
+                  style={{ background: route.color ?? '#4a5a6e' }}
                 />
                 <span className="min-w-0 truncate">{route.name}</span>
               </li>
             ))}
           </ul>
 
+          <ul className="mt-2.5 space-y-1.5 border-t pt-2.5 text-tiny hairline">
+            <li className="flex items-center gap-2">
+              <svg aria-hidden viewBox="0 0 12 12" className="size-3 shrink-0 fill-[var(--fg-muted)]">
+                <path d="M6 0.8 11 11 6 8.6 1 11Z" />
+              </svg>
+              Moving, pointing the way it is going
+            </li>
+            <li className="flex items-center gap-2">
+              <span aria-hidden className="size-3 shrink-0 rounded-full bg-[var(--fg-muted)]" />
+              Stopped, or direction unknown
+            </li>
+            <li className="flex items-center gap-2">
+              <span
+                aria-hidden
+                className="size-3 shrink-0 rounded-full border-[1.5px] border-dashed border-[var(--fg-muted)]"
+              />
+              Has not reported for a while
+            </li>
+          </ul>
+
           {trip ? (
-            <p className="mt-2.5 flex items-center gap-2 border-t pt-2.5 text-tiny hairline">
+            <p className="mt-2 flex items-center gap-2 text-tiny">
               <span
                 aria-hidden
                 className="size-2.5 shrink-0 rounded-full"
-                style={{ background: 'transparent', boxShadow: '0 0 0 2px #7dfab8' }}
+                style={{ background: 'transparent', boxShadow: '0 0 0 2px var(--accent-ink)' }}
               />
               Your own service
             </p>
@@ -1538,7 +1572,7 @@ function updateMarkerEl(
   /** The vehicle carrying the rider's own journey. */
   mine = false,
 ) {
-  const delayMin = vehicle.delaySeconds != null ? Math.round(vehicle.delaySeconds / 60) : 0;
+  const delayMin = vehicle.delaySeconds != null ? Math.trunc(vehicle.delaySeconds / 60) : 0;
   const late = delayMin >= 1;
   // Each line keeps its own colour so trains are told apart at a glance; lateness
   // is a separate amber tag, never a change of the line colour.

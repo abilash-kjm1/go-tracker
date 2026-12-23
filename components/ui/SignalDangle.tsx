@@ -46,6 +46,9 @@ export function SignalDangle() {
   const [turns, setTurns] = useState(0);
   const [holding, setHolding] = useState(false);
   const [blinking, setBlinking] = useState(false);
+  // It hangs beside the page title. Once the page scrolls, what is under it is
+  // a departure time or a platform, so it reels itself up out of the way.
+  const [tucked, setTucked] = useState(false);
   const [pos, setPos] = useState<Vec>({ x: 0, y: REST_LENGTH });
 
   const posRef = useRef<Vec>({ x: 0, y: REST_LENGTH });
@@ -73,9 +76,16 @@ export function SignalDangle() {
     return () => narrow.removeEventListener('change', applySize);
   }, []);
 
+  useEffect(() => {
+    const onScroll = () => setTucked(window.scrollY > 48);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => window.removeEventListener('scroll', onScroll);
+  }, [pathname]);
+
   // ---- the spring --------------------------------------------------------
   useEffect(() => {
-    if (reduced || hidden) return;
+    if (reduced || hidden || tucked) return;
     let frame = 0;
     let last = performance.now();
 
@@ -120,7 +130,7 @@ export function SignalDangle() {
     };
     frame = requestAnimationFrame(step);
     return () => cancelAnimationFrame(frame);
-  }, [reduced, hidden]);
+  }, [reduced, hidden, tucked]);
 
   // ---- gestures ----------------------------------------------------------
   const clearHold = () => {
@@ -190,12 +200,12 @@ export function SignalDangle() {
   const dist = Math.hypot(pos.x, pos.y);
   // A slack cord bows; a stretched one pulls straight.
   const sag = Math.max(0, REST_LENGTH - dist) * 0.7;
-  const lit = blinking ? '#2b3029' : aspect;
+  const lit = blinking ? '#273240' : aspect;
 
   return (
     <div
-      className="pointer-events-none fixed top-0 right-0 z-30 h-[300px] w-[170px] pt-safe"
-      aria-hidden={false}
+      className="pointer-events-none fixed top-0 right-0 z-30 h-[300px] w-[170px] pt-safe transition-[translate,visibility] duration-300"
+      style={tucked ? { translate: '0 -160px', visibility: 'hidden' } : undefined}
     >
       {/* The anchor the cord hangs from. */}
       <div ref={anchorRef} className="absolute top-0" style={{ right: ANCHOR_RIGHT, width: 2, height: 2 }} />
@@ -203,11 +213,11 @@ export function SignalDangle() {
       <svg className="absolute inset-0 size-full" fill="none" aria-hidden>
         <path
           d={`M${170 - ANCHOR_RIGHT - 1} 0 Q ${170 - ANCHOR_RIGHT - 1 + pos.x / 2 + sag} ${pos.y / 2} ${170 - ANCHOR_RIGHT - 1 + pos.x} ${pos.y}`}
-          stroke="#565e51"
+          stroke="#4a5a6e"
           strokeWidth="2"
           strokeLinecap="round"
         />
-        <circle cx={170 - ANCHOR_RIGHT - 1} cy="2" r="3.5" fill="#565e51" />
+        <circle cx={170 - ANCHOR_RIGHT - 1} cy="2" r="3.5" fill="#4a5a6e" />
       </svg>
 
       <button
@@ -290,10 +300,10 @@ function SignalLamp({
     <svg viewBox="0 0 100 100" className="drop-shadow-lg" style={{ width: size, height: size }} aria-hidden>
       <defs>
         <linearGradient id="sd-iron" x1="0.2" y1="0" x2="0.8" y2="1">
-          <stop offset="0" stopColor="#5e6657" />
-          <stop offset="0.35" stopColor="#2f352c" />
-          <stop offset="0.7" stopColor="#1b1f19" />
-          <stop offset="1" stopColor="#0d100c" />
+          <stop offset="0" stopColor="#5b6b7d" />
+          <stop offset="0.35" stopColor="#2c3947" />
+          <stop offset="0.7" stopColor="#18212b" />
+          <stop offset="1" stopColor="#0a0f15" />
         </linearGradient>
         <radialGradient id="sd-lens" cx="0.4" cy="0.35" r="0.75">
           <stop offset="0" stopColor="#ffffff" />
@@ -311,10 +321,10 @@ function SignalLamp({
 
       <rect x="44" y="0" width="12" height="9" rx="3" fill="url(#sd-iron)" />
       <rect x="18" y="21" width="64" height="66" rx="16" fill="url(#sd-iron)" />
-      <path d="M14 31a36 20 0 0 1 72 0l-6 4a30 15 0 0 0-60 0Z" fill="#181c16" />
-      <path d="M14 31a36 20 0 0 1 72 0" fill="none" stroke="#6e7768" strokeWidth="1.4" opacity="0.7" />
+      <path d="M14 31a36 20 0 0 1 72 0l-6 4a30 15 0 0 0-60 0Z" fill="#151d26" />
+      <path d="M14 31a36 20 0 0 1 72 0" fill="none" stroke="#64748a" strokeWidth="1.4" opacity="0.7" />
       {[[26, 37], [74, 37], [26, 75], [74, 75]].map(([cx, cy]) => (
-        <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="2.4" fill="#0b0e0a" stroke="#6e7768" strokeWidth="0.9" />
+        <circle key={`${cx}-${cy}`} cx={cx} cy={cy} r="2.4" fill="#0a0f15" stroke="#64748a" strokeWidth="0.9" />
       ))}
 
       {/* The lamp itself: a glow that breathes, and flares while held. */}
@@ -336,7 +346,7 @@ function SignalLamp({
       <g clipPath="url(#sd-lensclip)">
         <rect className="sd-glint" x="-40" y="28" width="18" height="60" fill="#fff" opacity="0.5" transform="rotate(18 50 56)" />
       </g>
-      <circle cx="50" cy="56" r="23" fill="none" stroke="#0b0e0a" strokeWidth="2.6" />
+      <circle cx="50" cy="56" r="23" fill="none" stroke="#0a0f15" strokeWidth="2.6" />
       <path d="M36 45a23 23 0 0 1 12-6" stroke="#fff" strokeWidth="3" opacity="0.6" fill="none" strokeLinecap="round" />
 
       <text

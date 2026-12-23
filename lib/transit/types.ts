@@ -76,6 +76,9 @@ export interface LiveVehicle {
   nextStopName?: string;
   /** The station it is standing at (or has only just left), when GO reports one. */
   atStopId?: string;
+  /** The same two stops by position in the trip, since a trip can call twice at one stop. */
+  nextStopIndex?: number;
+  atStopIndex?: number;
 
   /** Free-text status from the upstream, e.g. "On Time at Bronte GO". */
   detail?: string;

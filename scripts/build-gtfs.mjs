@@ -78,6 +78,13 @@ function toSeconds(hms) {
   return +m[1] * 3600 + +m[2] * 60 + +m[3];
 }
 
+/**
+ * GO dates its route ids ("11260127-LW"), so a line is renamed with every new
+ * timetable and appears twice while two overlap. The tail is what is stable.
+ * Mirrored in lib/transit/routeId.ts for ids saved before this was done.
+ */
+const stableRouteId = (id) => id.replace(/^\d{8}-/, '');
+
 const routeType = (t) => (t === '2' ? 'train' : t === '3' ? 'bus' : 'unknown');
 
 /* ---- route geometry ------------------------------------------------------
@@ -229,9 +236,9 @@ async function main() {
 
   const routeById = new Map(
     routes.map((r) => [
-      r.route_id,
+      stableRouteId(r.route_id),
       {
-        id: r.route_id,
+        id: stableRouteId(r.route_id),
         code: r.route_short_name || r.route_id,
         name: r.route_long_name || r.route_short_name || r.route_id,
         type: routeType(r.route_type),
@@ -240,6 +247,8 @@ async function main() {
       },
     ]),
   );
+
+  log(`lines after merging timetables: ${routeById.size}`);
 
   // Only keep trips inside the requested date window; in this feed service_id is the date.
   const wanted = new Set(dateKeys(DAYS));
@@ -259,14 +268,15 @@ async function main() {
   const tripMeta = new Map();
   for (const t of csvRows(text('trips.txt'))) {
     if (!wanted.has(t.service_id)) continue;
-    if (!routeById.has(t.route_id)) continue;
+    const routeId = stableRouteId(t.route_id);
+    if (!routeById.has(routeId)) continue;
     // trip_id looks like 20260920-LW-1639; the tail is the public trip number.
     const tripNumber = t.trip_id.split('-').at(-1) ?? '';
     tripMeta.set(t.trip_id, {
       id: t.trip_id,
       date: t.service_id,
       number: tripNumber,
-      routeId: t.route_id,
+      routeId,
       headsign: t.trip_headsign,
       // GO runs lettered variants of a route (12, 12B, 12D) that serve
       // different stops — riders need the letter, not just the number.

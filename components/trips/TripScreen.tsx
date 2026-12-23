@@ -18,8 +18,8 @@ import dynamic from 'next/dynamic';
 import { JourneyLine } from './JourneyLine';
 import { useFavorites } from '@/lib/client/favorites';
 import { useStopAlertWatcher, useStopAlerts } from '@/lib/client/stopAlerts';
+import { useLiveTrip } from '@/lib/client/useLiveTrip';
 import { useTicker, useTransit } from '@/lib/client/useTransit';
-import { formatAge, formatClock } from '@/lib/transit/time';
 import type { TransitAlert, TripDetail } from '@/lib/transit/types';
 
 // MapLibre only loads once a trip is actually open.
@@ -32,10 +32,7 @@ export function TripScreen({ tripId }: { tripId: string }) {
   const router = useRouter();
   const now = useTicker(5_000);
   const { isFavorite, toggle } = useFavorites();
-  const { data: trip, meta, error, loading, freshness } = useTransit<TripDetail>(
-    `/api/transit/trips/${encodeURIComponent(tripId)}`,
-    { intervalMs: 20_000 },
-  );
+  const { data: trip, meta, error, loading, freshness } = useLiveTrip(tripId);
 
   // Alerts are filtered to this trip's own route, so the page only shows
   // disruptions that actually affect this journey.
@@ -48,7 +45,7 @@ export function TripScreen({ tripId }: { tripId: string }) {
 
   if (loading && !trip) {
     return (
-      <div className="mx-auto w-full max-w-2xl space-y-4 px-4 pt-10 pt-safe">
+      <div className="mx-auto w-full max-w-2xl space-y-4 px-4 pt-safe-10">
         <Skeleton className="h-8 w-56" />
         <Skeleton className="h-5 w-72" />
         <Skeleton className="h-72 rounded-2xl" />
@@ -58,7 +55,7 @@ export function TripScreen({ tripId }: { tripId: string }) {
 
   if (!trip) {
     return (
-      <div className="mx-auto w-full max-w-2xl px-4 pt-10 pt-safe">
+      <div className="mx-auto w-full max-w-2xl px-4 pt-safe-10">
         <EmptyState
           title="Trip unavailable"
           body={error ?? 'This trip is not in the current schedule window.'}
@@ -67,7 +64,7 @@ export function TripScreen({ tripId }: { tripId: string }) {
     );
   }
 
-  const delayMin = trip.delaySeconds != null ? Math.round(trip.delaySeconds / 60) : null;
+  const delayMin = trip.delaySeconds != null ? Math.trunc(trip.delaySeconds / 60) : null;
   const late = delayMin != null && delayMin >= 1;
   const starred = isFavorite('trip', trip.id);
 
@@ -139,46 +136,26 @@ export function TripScreen({ tripId }: { tripId: string }) {
         <TripMap trip={trip} />
       </div>
 
-      {trip.vehicle ? (
-        <div className="mt-3 rounded-2xl border px-4 py-3.5 hairline bg-[var(--bg-elevated)]">
-          <div className="flex items-center gap-2">
-            <span
-              className={clsx(
-                'size-2 rounded-full',
-                trip.vehicle.isMoving ? 'live-dot bg-signal-500' : 'bg-warn-500',
-              )}
-              aria-hidden
-            />
-            <p className="text-body font-semibold">
-              {trip.vehicle.isMoving ? 'Moving' : 'Stopped'}
-              {trip.vehicle.nextStopName ? (
-                <span className="font-normal text-muted"> · next stop {trip.vehicle.nextStopName}</span>
-              ) : null}
-            </p>
-          </div>
-          <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-tiny text-faint">
-            <span>Updated {formatAge(trip.vehicle.updatedAt, now)}</span>
-            {trip.vehicle.vehicleLabel ? <span>Vehicle {trip.vehicle.vehicleLabel}</span> : null}
-          </div>
-          {Number.isFinite(trip.vehicle.latitude) ? (
-            <Link
-              href={`/map?trip=${encodeURIComponent(trip.id)}`}
-              className="mt-3 flex min-h-11 items-center justify-center rounded-xl bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)]"
-            >
-              Follow on the live map
-            </Link>
-          ) : null}
-        </div>
-      ) : null}
-
-      <StopAlertBar state={stopAlerts} vehicleType={trip.vehicleType} />
-
+      {/* The board below says where it is and when it gets in. This used to say
+          it all a first time, in a card of its own, sometimes differently. */}
       <JourneyLine
         trip={trip}
         now={now}
         armedStopIds={stopAlerts.armedStopIds}
         onToggleAlert={stopAlerts.toggle}
+        actions={
+          trip.vehicle && Number.isFinite(trip.vehicle.latitude) ? (
+            <Link
+              href={`/map?trip=${encodeURIComponent(trip.id)}`}
+              className="flex min-h-12 items-center justify-center rounded-2xl bg-[var(--accent)] px-4 text-ui font-semibold text-[var(--accent-fg)]"
+            >
+              Follow on the live map
+            </Link>
+          ) : null
+        }
       />
+
+      <StopAlertBar state={stopAlerts} vehicleType={trip.vehicleType} />
 
       <TripAlerts trip={trip} alerts={alerts ?? []} />
 
@@ -286,7 +263,7 @@ function TripAlerts({ trip, alerts }: { trip: TripDetail; alerts: TransitAlert[]
 
   return (
     <section className="mt-3 space-y-2">
-      <h2 className="px-1 text-mini font-semibold tracking-wide text-faint uppercase">
+      <h2 className="px-1 section-title">
         Alerts for this trip
       </h2>
 

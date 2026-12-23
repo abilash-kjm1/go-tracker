@@ -154,6 +154,29 @@ export function formatClockParts(iso: string | undefined | null): { time: string
   return match ? { time: match[1], suffix: match[2] } : { time: full, suffix: '' };
 }
 
+/**
+ * Which day a time falls on, when it is not today: "tomorrow", "Thu".
+ *
+ * Late in the evening the next bus is often the first one in the morning, and
+ * "4:22 am" under "10:27 pm" says nothing about there being a night between.
+ */
+export function dayLabel(iso: string | undefined | null, now: number = Date.now()): string {
+  const at = iso ? new Date(iso) : null;
+  if (!at || Number.isNaN(at.getTime())) return '';
+  const day = (d: Date) => {
+    const p = torontoParts(d);
+    return Date.UTC(p.year, p.month - 1, p.day) / 86_400_000;
+  };
+  const ahead = day(at) - day(new Date(now));
+  if (ahead <= 0) return '';
+  if (ahead === 1) return 'tomorrow';
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: TORONTO,
+    weekday: 'short',
+    ...(ahead > 6 ? { month: 'short', day: 'numeric' } : {}),
+  }).format(at);
+}
+
 /** "8 min", "Now", "1h 12m" — the countdown shown on departure rows. */
 export function formatCountdown(iso: string | undefined | null, now: number = Date.now()): string {
   if (!iso) return '';
@@ -182,7 +205,7 @@ export function formatAge(iso: string | null | undefined, now: number = Date.now
 
 export function formatDelay(delaySeconds: number | undefined | null): string {
   if (delaySeconds == null) return '';
-  const mins = Math.round(delaySeconds / 60);
+  const mins = Math.trunc(delaySeconds / 60);
   if (mins <= 0) return 'On time';
   return `+${mins} min`;
 }

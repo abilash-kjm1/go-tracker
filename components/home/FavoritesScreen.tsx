@@ -41,7 +41,7 @@ export function FavoritesScreen() {
 
       {stops.length ? (
         <section className="mb-6">
-          <h2 className="px-1 pb-2 text-mini font-semibold tracking-wide text-faint uppercase">
+          <h2 className="px-1 pb-2 section-title">
             Stations &amp; stops
           </h2>
           <div className="space-y-2">
@@ -54,18 +54,23 @@ export function FavoritesScreen() {
 
       {routes.length ? (
         <section className="mb-6">
-          <h2 className="px-1 pb-2 text-mini font-semibold tracking-wide text-faint uppercase">
+          <h2 className="px-1 pb-2 section-title">
             Routes
           </h2>
           <ul className="space-y-1">
             {routes.map((fav) => (
-              <li key={fav.id} className="flex items-center gap-3 rounded-xl px-3 py-3 hairline border">
+              <li key={fav.id} className="flex items-center gap-3 rounded-2xl border bg-[var(--bg-elevated)] px-4 py-2 hairline">
                 <ModeIcon type={fav.vehicleType ?? 'unknown'} className="size-5 text-[var(--fg-muted)]" />
-                <span className="min-w-0 flex-1 truncate font-medium">{fav.name}</span>
+                <Link
+                  href={`/routes/${encodeURIComponent(fav.id)}`}
+                  className="flex min-h-11 min-w-0 flex-1 items-center font-medium"
+                >
+                  <span className="truncate">{fav.name}</span>
+                </Link>
                 <button
                   type="button"
                   onClick={() => remove('route', fav.id)}
-                  className="min-h-9 rounded-lg px-2 text-small font-medium text-muted"
+                  className="min-h-11 rounded-lg px-2 text-small font-medium text-muted"
                 >
                   Remove
                 </button>
@@ -77,12 +82,12 @@ export function FavoritesScreen() {
 
       {trips.length ? (
         <section className="mb-6">
-          <h2 className="px-1 pb-2 text-mini font-semibold tracking-wide text-faint uppercase">
+          <h2 className="px-1 pb-2 section-title">
             Trips
           </h2>
           <ul className="space-y-1">
             {trips.map((fav) => (
-              <li key={fav.id} className="flex items-center gap-3 rounded-xl border px-3 py-3 hairline">
+              <li key={fav.id} className="flex items-center gap-3 rounded-2xl border bg-[var(--bg-elevated)] px-4 py-2 hairline">
                 <ModeIcon type={fav.vehicleType ?? 'unknown'} className="size-5 text-[var(--fg-muted)]" />
                 <Link href={`/trips/${encodeURIComponent(fav.id)}`} className="min-w-0 flex-1">
                   <span className="block truncate font-medium">{fav.name}</span>
@@ -93,7 +98,7 @@ export function FavoritesScreen() {
                 <button
                   type="button"
                   onClick={() => remove('trip', fav.id)}
-                  className="min-h-9 rounded-lg px-2 text-small font-medium text-muted"
+                  className="min-h-11 rounded-lg px-2 text-small font-medium text-muted"
                 >
                   Remove
                 </button>

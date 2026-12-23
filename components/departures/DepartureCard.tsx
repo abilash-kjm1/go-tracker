@@ -5,7 +5,7 @@ import { PlatformAlertButton } from './PlatformAlertButton';
 import Link from 'next/link';
 import { ModeIcon, badgeColors } from '@/components/ui/primitives';
 import { Roll } from '@/components/ui/Roll';
-import { formatClockParts, formatCountdown } from '@/lib/transit/time';
+import { dayLabel, formatClockParts, formatCountdown } from '@/lib/transit/time';
 import { useTicker } from '@/lib/client/useTransit';
 import { directionColors, type Compass, type DirectionTone } from './directions';
 import type { Departure } from '@/lib/transit/types';
@@ -13,12 +13,10 @@ import type { Departure } from '@/lib/transit/types';
 /**
  * A departure as a boarding pass.
  *
- * One rule decides the colour of everything on it: the spine belongs to the
- * direction, and the line is only a small pill in the body. Direction is what a
- * rider scans a board for, and it is the one thing that differs between two
- * neighbouring Lakeshore West cards — so it gets the biggest block. Giving the
- * spine to the line instead painted every LW card the same burgundy and forced
- * that burgundy to sit beside blue and purple.
+ * The line is a solid tile, the way it is on the front of the train; the
+ * direction is an arrow in the direction's own colour, matching the heading of
+ * the group it sits in. Nothing else on the card is coloured except a status
+ * that needs attention and the platform, which is a sign.
  *
  * The platform is torn off into a stub behind a perforation with real punched
  * notches, which is what makes it read as a ticket rather than a dashed border.
@@ -59,7 +57,9 @@ export function DepartureCard({
     express,
   } = departure;
 
-  const delayMinutes = delaySeconds != null ? Math.round(delaySeconds / 60) : null;
+  // Whole minutes, because the clocks beside it drop their seconds too.
+  // Rounded, a train 40 seconds down read "1 min late" next to its own time.
+  const delayMinutes = delaySeconds != null ? Math.trunc(delaySeconds / 60) : null;
   const late = !cancelled && delayMinutes != null && delayMinutes >= 1;
   const early = !cancelled && delayMinutes != null && delayMinutes <= -2;
   const effective = cancelled ? scheduledTime : (estimatedTime ?? scheduledTime);
@@ -75,12 +75,6 @@ export function DepartureCard({
   // a terminus split by line) keep the service's own colour.
   const directional = !cancelled && (tone === 'a' || tone === 'b');
   const dir = tone && !cancelled ? directionColors(tone) : null;
-
-  const spine = cancelled
-    ? 'var(--color-ink-500)'
-    : directional
-      ? `var(--spine-${tone})`
-      : (routeColor ?? 'var(--accent)');
 
   const statusColor = cancelled
     ? 'var(--status-disruption-fg)'
@@ -103,21 +97,8 @@ export function DepartureCard({
   const platformValue = platform?.replace(/^platforms?\s*/i, '');
   const hasPlatform = Boolean(platformValue);
 
-  // A light wash only: the spine carries the colour, so the body stays calm and
-  // the card reads as one family instead of a colour block with a coloured box.
-  const cardStyle = dir
-    ? {
-        background: `color-mix(in oklab, ${dir.fg} 5%, var(--bg-elevated))`,
-        borderColor: dir.border,
-      }
-    : undefined;
-
   const body = (
     <>
-      {/* Spine: a slim bar in the direction's colour. A wide striped block read
-          as hazard tape and took a sixth of the card from the words that matter. */}
-      <span aria-hidden className="w-[6px] shrink-0 rounded-l-[15px]" style={{ background: spine }} />
-
       {/*
         Body: three lines, not four. The departure time and the line's identity
         share the top line — the time stays the biggest thing on the card and
@@ -132,50 +113,54 @@ export function DepartureCard({
         seventy pixels off names like "Durham College Oshawa GO", which is a
         bad trade on a 375px phone.
       */}
-      <span className="min-w-0 flex-1 px-3.5 py-2.5 @max-[340px]:px-2.5">
+      <span className="min-w-0 flex-1 px-4 py-3 @max-[340px]:px-3">
         <span className="flex items-baseline gap-2">
           <span
             className={clsx(
-              'tabular text-[25px] leading-none font-semibold tracking-tight @max-[340px]:text-[20px]',
+              'tabular text-[28px] leading-none font-semibold @max-[340px]:text-[23px]',
               cancelled && 'text-[var(--fg-faint)] line-through',
             )}
           >
             {depart.time}
           </span>
-          <span className="text-micro font-semibold tracking-wide text-faint uppercase">
-            {depart.suffix.replace(/\./g, '')}
+          <span className="text-tiny font-medium text-faint">
+            {depart.suffix.replace(/\./g, '')} {dayLabel(scheduledTime, now)}
           </span>
-          {late ? (
-            <span className="tabular text-small leading-none font-bold text-warn-500">
+          {late && actual.time !== depart.time ? (
+            <span className="tabular text-body leading-none font-semibold text-warn-500">
               {actual.time}
             </span>
           ) : null}
 
           <span className="ml-auto flex shrink-0 items-center gap-1.5 self-center">
-            {heading && directional ? <Arrow heading={heading} /> : null}
+            {heading && directional ? (
+              <span style={{ color: dir?.fg }}>
+                <Arrow heading={heading} />
+              </span>
+            ) : null}
             <ModeIcon type={vehicleType} className="size-4 shrink-0 text-[var(--fg-faint)]" />
             {express ? (
               <span
-                className="shrink-0 rounded px-1 py-px text-[9px] font-bold tracking-wide uppercase"
+                className="shrink-0 rounded-md px-1.5 py-0.5 text-mini font-semibold"
                 style={{ background: 'var(--express-surface)', color: 'var(--express)' }}
               >
-                Exp
+                Express
               </span>
             ) : null}
             <span
-              className="inline-flex h-[18px] shrink-0 items-center rounded px-1.5 text-mini leading-none font-bold whitespace-nowrap"
-              style={badgeColors(cancelled ? '#6e7768' : (routeColor ?? '#565e51'))}
+              className="tabular inline-flex h-6 min-w-8 shrink-0 items-center justify-center rounded-md px-1.5 text-ui leading-none font-bold whitespace-nowrap"
+              style={badgeColors(cancelled ? '#64748a' : (routeColor ?? '#4a5a6e'))}
             >
               {serviceCode ?? routeCode}
             </span>
           </span>
         </span>
 
-        <span className="mt-1.5 block truncate text-body leading-tight font-semibold @max-[340px]:text-small">
+        <span className="mt-1.5 block truncate text-[16px] leading-tight font-semibold @max-[340px]:text-ui">
           {arrivalStopName ?? destination ?? routeName}
         </span>
 
-        <span className="mt-1 flex items-center gap-1.5 text-tiny text-muted">
+        <span className="mt-1 flex items-center gap-1.5 text-small text-muted">
           <span
             aria-hidden
             className="size-1.5 shrink-0 rounded-full"
@@ -185,8 +170,7 @@ export function DepartureCard({
             {statusLabel}
           </span>
           <span className="min-w-0 truncate text-faint">
-            {routeName ? `· ${routeName}` : ''}
-            {arrivalTime && !cancelled ? ` · arrives ${arrive.time}` : ''}
+            {arrivalTime && !cancelled ? `arrives ${arrive.time}` : routeName}
           </span>
         </span>
       </span>
@@ -205,7 +189,7 @@ export function DepartureCard({
         style={hasPlatform ? { background: 'var(--platform-bg)' } : undefined}
       >
         <span
-          className="text-[8px] font-bold tracking-[0.12em] uppercase"
+          className="text-mini font-medium"
           style={{ color: hasPlatform ? 'var(--platform-label)' : 'var(--fg-faint)' }}
         >
           {expectedPlatform && !platformValue ? 'Expected' : 'Platform'}
@@ -219,7 +203,7 @@ export function DepartureCard({
               'tabular leading-none font-bold',
               platformValue.length > 2
                 ? 'text-body @max-[340px]:text-small'
-                : 'text-[26px] @max-[340px]:text-[21px]',
+                : 'text-[34px] @max-[340px]:text-[27px]',
             )}
           >
             {platformValue}
@@ -236,7 +220,7 @@ export function DepartureCard({
                 >
                   {expectedPlatform.replace(/^platforms?\s*/i, '')}
                 </span>
-                <span className="text-center text-[7.5px] leading-tight tracking-wide text-faint uppercase">
+                <span className="text-center text-micro leading-tight text-faint">
                   not yet
                 </span>
               </>
@@ -252,7 +236,7 @@ export function DepartureCard({
                     <span className="tabular text-body leading-none font-bold text-[var(--fg-muted)] @max-[340px]:text-small">
                       ~{Math.max(1, Math.round((Date.parse(platformEta) - now) / 60_000))} min
                     </span>
-                    <span className="text-center text-[7.5px] leading-tight tracking-wide text-faint uppercase">
+                    <span className="text-center text-micro leading-tight text-faint">
                       until posted
                     </span>
                   </>
@@ -260,7 +244,7 @@ export function DepartureCard({
                   <>
                     <span className="text-[20px] leading-none font-bold text-faint">&mdash;</span>
                     {platformNote ? (
-                      <span className="text-center text-[8px] leading-tight text-faint">soon</span>
+                      <span className="text-center text-micro leading-tight text-faint">soon</span>
                     ) : null}
                   </>
                 )}
@@ -287,7 +271,7 @@ export function DepartureCard({
              status is already said twice on the left, and a green number on
              the blue tag made the tag look like two things at once. */
           <span
-            className="tabular text-mini leading-none font-bold whitespace-nowrap"
+            className="tabular text-small leading-none font-semibold whitespace-nowrap"
             style={{
               color: departed
                 ? 'var(--fg-faint)'
@@ -315,7 +299,7 @@ export function DepartureCard({
     departed && 'opacity-55',
   );
 
-  const label = `${depart.time} ${depart.suffix} ${serviceCode ?? routeCode ?? ''} ${
+  const label = `${depart.time} ${depart.suffix} ${dayLabel(scheduledTime, now)} ${serviceCode ?? routeCode ?? ''} ${
     heading ? `${heading}bound ` : ''
   }to ${arrivalStopName ?? destination ?? ''}, ${statusLabel}${
     platform
@@ -332,7 +316,7 @@ export function DepartureCard({
 
   if (!departure.tripId) {
     return (
-      <div className={className} style={cardStyle} aria-label={label}>
+      <div className={className} aria-label={label}>
         {body}
       </div>
     );
@@ -342,7 +326,6 @@ export function DepartureCard({
     <Link
       href={`/trips/${encodeURIComponent(departure.tripId)}`}
       className={className}
-      style={cardStyle}
       aria-label={label}
     >
       {body}
@@ -356,7 +339,7 @@ function Arrow({ heading }: { heading: Compass }) {
   return (
     <svg
       viewBox="0 0 24 24"
-      className="size-7"
+      className="size-5"
       fill="none"
       aria-hidden
       style={{ transform: `rotate(${rotate[heading]}deg)` }}

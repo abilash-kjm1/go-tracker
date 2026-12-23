@@ -6,9 +6,11 @@ import { SearchIcon, SearchOverlay } from '@/components/search/SearchOverlay';
 import { PlannerForm, PlannerResults, useTripPlanner } from '@/components/plan/TripPlanner';
 import { StationSummaryCard } from '@/components/stations/StationSummaryCard';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
-import { ModeIcon, Skeleton, VehicleWord, badgeColors, vehicleWord } from '@/components/ui/primitives';
+import { VehicleWord, badgeColors, vehicleWord } from '@/components/ui/primitives';
 import { useFavorites, useRecentStops } from '@/lib/client/favorites';
+import { motionLabel } from '@/lib/client/motion';
 import { useNearbyStops } from '@/lib/client/useNearby';
+import { useLiveVehicles } from '@/lib/client/useLiveVehicles';
 import { useTransit } from '@/lib/client/useTransit';
 import { greeting } from '@/lib/transit/time';
 import type { LiveVehicle, TransitAlert, TransitRoute, TransitStop } from '@/lib/transit/types';
@@ -19,11 +21,15 @@ export function HomeScreen({ featured = [] }: { featured?: TransitStop[] }) {
   const recent = useRecentStops();
   const nearby = useNearbyStops();
 
-  const { data: vehicles, meta, freshness } = useTransit<LiveVehicle[]>(
+  const { data: vehicles, meta, freshness } = useLiveVehicles(
     '/api/transit/vehicles/live',
     { intervalMs: 20_000 },
   );
   const { data: alerts } = useTransit<TransitAlert[]>('/api/transit/alerts', { intervalMs: 60_000 });
+
+  // Something somewhere is always a few minutes down; the count on the Alerts
+  // tile says so. A banner is for the days it might change your plans.
+  const major = (alerts ?? []).filter((a) => a.severity === 'severe');
 
   const { data: routes } = useTransit<TransitRoute[]>('/api/transit/routes?type=train');
 
@@ -46,7 +52,7 @@ export function HomeScreen({ featured = [] }: { featured?: TransitStop[] }) {
       if (!route) continue;
       const entry = byRoute.get(route.id) ?? { route, count: 0, late: 0 };
       entry.count += 1;
-      if ((v.delaySeconds ?? 0) >= 120) entry.late += 1;
+      if ((v.delaySeconds ?? 0) >= 60) entry.late += 1;
       byRoute.set(route.id, entry);
     }
     return [...byRoute.values()].sort((a, b) => b.count - a.count);
@@ -66,7 +72,7 @@ export function HomeScreen({ featured = [] }: { featured?: TransitStop[] }) {
     if (!liveView) return [];
     if (liveView.kind === 'late') {
       return rows
-        .filter((r) => (r.v.delaySeconds ?? 0) >= 120)
+        .filter((r) => (r.v.delaySeconds ?? 0) >= 60)
         .sort((a, b) => (b.v.delaySeconds ?? 0) - (a.v.delaySeconds ?? 0));
     }
     if (liveView.kind === 'line') return rows.filter((r) => r.v.routeId === liveView.routeId);
@@ -93,17 +99,16 @@ export function HomeScreen({ featured = [] }: { featured?: TransitStop[] }) {
       <PlannerForm planner={planner} stops={allStops ?? []} loadingStops={stopsLoading && !allStops} />
       <PlannerResults planner={planner} />
 
-      {alerts && alerts.length > 0 ? (
+      {major.length > 0 ? (
         <Link
           href="/alerts"
           className="mt-4 flex min-h-11 items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-small font-semibold"
           style={{ background: 'var(--tile-amber-bg)', color: 'var(--tile-amber-fg)' }}
         >
-          <span aria-hidden>⚠</span>
           <span className="min-w-0 flex-1 truncate">
-            {alerts.length === 1
-              ? `${alerts[0].title} — ${alerts[0].body}`
-              : `${alerts.length} services are reporting delays`}
+            {major.length === 1
+              ? `Major delay on ${major[0].title}`
+              : `Major delays on ${major.length} lines`}
           </span>
           <span aria-hidden className="shrink-0 opacity-70">
             ›
@@ -164,7 +169,10 @@ export function HomeScreen({ featured = [] }: { featured?: TransitStop[] }) {
 
       {ready && favoriteStops.length === 0 && nearby.stops.length === 0 && featured.length > 0 ? (
         <Section title="Busiest today">
-          {featured.slice(0, 3).map((stop) => (
+          {featured
+            .filter((stop) => !recent.slice(0, 3).some((r) => r.id === stop.id))
+            .slice(0, 3)
+            .map((stop) => (
             <StationSummaryCard key={stop.id} stopId={stop.id} name={stop.name} />
           ))}
         </Section>
@@ -249,13 +257,13 @@ export function HomeScreen({ featured = [] }: { featured?: TransitStop[] }) {
                     style={{
                       boxShadow:
                         liveView.kind === 'line' && liveView.routeId === route.id
-                          ? `inset 0 0 0 2px ${route.color ?? '#565e51'}`
+                          ? `inset 0 0 0 2px ${route.color ?? '#4a5a6e'}`
                           : 'inset 0 0 0 1px var(--border-strong)',
                     }}
                   >
                     <span
                       className="grid h-5 min-w-7 place-items-center rounded-full px-1.5 text-micro font-extrabold text-white"
-                      style={badgeColors(route.color ?? '#565e51')}
+                      style={badgeColors(route.color ?? '#4a5a6e')}
                     >
                       {route.code}
                     </span>
@@ -328,15 +336,13 @@ function FilterPill({
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mt-6">
-      <h2 className="px-1 pb-2 text-tiny font-bold tracking-[0.12em] text-faint uppercase">
+      <h2 className="px-1 pb-2 section-title">
         {title}
       </h2>
       <div className="space-y-2">{children}</div>
     </section>
   );
 }
-
-type Hue = 'blue' | 'violet' | 'amber' | 'teal' | 'rose' | 'green';
 
 function Shortcut({
   href,
@@ -417,42 +423,6 @@ function sameView(a: LiveView | null, b: LiveView): boolean {
   return a.kind !== 'line' || (b.kind === 'line' && a.routeId === b.routeId);
 }
 
-function StatButton({
-  hue,
-  label,
-  value,
-  active,
-  onClick,
-}: {
-  hue: Hue;
-  label: string;
-  value: number | null;
-  active: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className="rounded-2xl px-3 py-2.5 text-left transition-transform active:scale-[0.97]"
-      style={{
-        background: `var(--tile-${hue}-bg)`,
-        color: `var(--tile-${hue}-fg)`,
-        boxShadow: active ? `inset 0 0 0 2px var(--tile-${hue}-fg)` : undefined,
-      }}
-    >
-      <p className="flex items-center justify-between text-micro font-bold tracking-[0.12em] uppercase opacity-75">
-        {label}
-        <span aria-hidden className={active ? 'rotate-180' : ''}>▾</span>
-      </p>
-      <p className="tabular text-[28px] leading-none font-extrabold">
-        {value == null ? <Skeleton className="h-7 w-10" /> : value}
-      </p>
-    </button>
-  );
-}
-
 type LineSummary = { route: TransitRoute; count: number; late: number };
 type TrainRow = { v: LiveVehicle; route?: TransitRoute };
 
@@ -504,7 +474,7 @@ function LiveList({
               >
                 <span
                   className="grid h-7 min-w-9 place-items-center rounded-full px-2 text-mini font-extrabold text-white"
-                  style={badgeColors(route.color ?? '#565e51')}
+                  style={badgeColors(route.color ?? '#4a5a6e')}
                 >
                   {route.code}
                 </span>
@@ -536,8 +506,8 @@ function LiveList({
 }
 
 function TrainRowItem({ vehicle: v, route }: { vehicle: LiveVehicle; route?: TransitRoute }) {
-  const delayMin = v.delaySeconds != null ? Math.round(v.delaySeconds / 60) : 0;
-  const late = delayMin >= 2;
+  const delayMin = v.delaySeconds != null ? Math.trunc(v.delaySeconds / 60) : 0;
+  const late = delayMin >= 1;
   const dest = (v.destination ?? '').replace(/\s+GO$/i, '');
   const nextStop = (v.nextStopName ?? '').replace(/\s+GO(\s+Bus)?$/i, '');
 
@@ -549,8 +519,8 @@ function TrainRowItem({ vehicle: v, route }: { vehicle: LiveVehicle; route?: Tra
           className="flex min-w-0 flex-1 items-center gap-3 px-3 py-2.5"
         >
           <span
-            className="grid h-7 min-w-9 shrink-0 place-items-center rounded-full px-2 text-mini font-extrabold text-white"
-            style={{ background: route?.color ?? '#565e51' }}
+            className="grid h-7 min-w-9 shrink-0 place-items-center rounded-md px-2 text-tiny font-bold"
+            style={badgeColors(route?.color ?? '#4a5a6e')}
           >
             {route?.code ?? '?'}
           </span>
@@ -562,8 +532,8 @@ function TrainRowItem({ vehicle: v, route }: { vehicle: LiveVehicle; route?: Tra
               ) : null}
             </span>
             <span className="block truncate text-tiny text-muted">
-              {v.isMoving === false ? 'Stopped' : 'Moving'}
-              {nextStop ? ` · next ${nextStop}` : ''}
+              {motionLabel(v, Date.now())}
+              {nextStop ? `, next ${nextStop}` : ''}
             </span>
             {late && v.delayReason ? (
               <span className="block truncate text-mini font-medium text-[var(--tile-amber-fg)]">

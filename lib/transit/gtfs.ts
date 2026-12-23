@@ -3,6 +3,7 @@ import 'server-only';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { RouteLine, TransitRoute, TransitStop, VehicleType } from './types';
+import { stableRouteId } from './routeId';
 import { currentServiceDate, zonedToInstant } from './time';
 
 /**
@@ -161,7 +162,7 @@ export async function getLines(): Promise<RouteLine[]> {
 
 export async function getRoute(id: string): Promise<TransitRoute | null> {
   await getRoutes();
-  return routeIndexCache?.get(id) ?? null;
+  return routeIndexCache?.get(stableRouteId(id)) ?? null;
 }
 
 /** Route lookup by the code GO Tracker reports on live vehicles ("LW", "GT"). */
@@ -169,7 +170,7 @@ export async function getRouteByCorridor(code: string): Promise<TransitRoute | n
   const routes = await getRoutes();
   const upper = code.toUpperCase();
   return (
-    routes.find((r) => r.type === 'train' && r.id.toUpperCase().endsWith(`-${upper}`)) ??
+    routes.find((r) => r.type === 'train' && r.id.toUpperCase() === upper) ??
     routes.find((r) => r.code.toUpperCase() === upper) ??
     null
   );
@@ -428,7 +429,7 @@ export async function getRoutePatterns(routeId: string): Promise<RoutePattern[]>
   const counts = new Map<0 | 1, number>();
 
   for (const trip of day.trips.values()) {
-    if (trip.r !== routeId) continue;
+    if (trip.r !== stableRouteId(routeId)) continue;
     counts.set(trip.d, (counts.get(trip.d) ?? 0) + 1);
     const current = longest.get(trip.d);
     if (!current || trip.s.length > current.s.length) longest.set(trip.d, trip);

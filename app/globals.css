@@ -1,152 +1,151 @@
 @import 'tailwindcss';
 
 /*
- * GO Tracker visual identity.
+ * GO Tracker visual identity: the station, not the dashboard.
  *
- * Graphite surfaces, one signal accent, and a single family of rounded
- * surfaces. Route colours come from the GTFS feed, so the chrome stays neutral
- * and lets the network's own colours do the identifying.
+ * Concrete grey underfoot, white panels, navy enamel signs. The GTFS feed
+ * brings a dozen line colours of its own, so the chrome keeps to one hue and
+ * lets the network do the identifying.
  */
 
 @theme {
+  /*
+   * Barlow is drawn from highway signs, licence plates and the lettering on
+   * buses and trains, which is the world this app lives in. The semi-condensed
+   * cut carries headings, clock times and stop names: narrow enough that
+   * "Durham College Oshawa" fits on a phone at a size worth reading.
+   */
   --font-sans:
-    ui-sans-serif, system-ui, -apple-system, 'SF Pro Text', 'Segoe UI Variable Text', 'Segoe UI',
-    Roboto, sans-serif;
+    var(--font-barlow), ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  --font-display: var(--font-barlow-condensed), var(--font-barlow), ui-sans-serif, system-ui, sans-serif;
 
-  /*
-   * Neutrals are warm, not blue. A page of transit information is mostly
-   * neutral surface, so the neutral is what the app actually feels like — and
-   * a warm ivory reads as paper where the old slate read as a dashboard.
-   */
-  --color-ink-50: #f7f8f0;
-  --color-ink-100: #eff1e6;
-  --color-ink-200: #e5ebd8;
-  --color-ink-300: #cbd3bc;
-  --color-ink-400: #9aa390;
-  --color-ink-500: #6e7768;
-  --color-ink-600: #565e51;
-  --color-ink-700: #454c41;
-  --color-ink-800: #30372d;
-  --color-ink-900: #252a22;
-  --color-ink-950: #171a16;
+  /* Cool concrete neutrals, all on the hue of the navy the signs are painted. */
+  --color-ink-50: #eef2f6;
+  --color-ink-100: #e6ebf1;
+  --color-ink-200: #dee5ed;
+  --color-ink-300: #c3cedb;
+  --color-ink-400: #94a4b6;
+  --color-ink-500: #64748a;
+  --color-ink-600: #4a5a6e;
+  --color-ink-700: #33445a;
+  --color-ink-800: #1c2d42;
+  --color-ink-900: #0f2036;
+  --color-ink-950: #0a1626;
 
-  /*
-   * The brand, in two roles. 400 is the sage everyone sees — a surface colour
-   * that carries dark text. 600 is the same hue taken deep enough to BE text:
-   * #adc178 against ivory is 2.3:1, so a sage link or a sage label has to use
-   * the ink, never the surface. Keeping both in one scale is what stops that
-   * being got wrong.
-   */
-  --color-signal-300: #c2f8cb;
-  --color-signal-400: #adc178;
-  --color-signal-500: #4f6939;
-  --color-signal-600: #40572e;
+  /* "Live", and only live. It is never the brand and never a selected state. */
+  --color-signal-300: #6fe0a3;
+  --color-signal-400: #35b877;
+  --color-signal-500: #0f7040;
+  --color-signal-600: #0b6b3c;
 
-  /*
-   * Status hues, each verified as text on the light surfaces and again on the
-   * dark ones. The values they replace were failing badly: amber text was
-   * 2.15:1 on white and the live green 2.54:1, both well under the 4.5 a
-   * delay or a platform change needs to be readable at.
-   */
-  --color-warn-400: #fbe8b4;
-  --color-warn-500: #8a5a08;
-  --color-alert-400: #f6dad7;
-  --color-alert-500: #9b2c25;
+  --color-warn-400: #f2b63c;
+  --color-warn-500: #8a5200;
+  --color-alert-400: #f0a39b;
+  --color-alert-500: #b3261e;
 
   --radius-sheet: 1.75rem;
 }
 
+/* Follows the theme the app has chosen, not just the one the system prefers. */
+@custom-variant dark (&:where([data-theme='dark'], [data-theme='dark'] *));
+
 :root {
   /* ---- surfaces ---- */
-  --bg: var(--color-ink-50);
+  --bg: #eef2f6;
   --bg-elevated: #ffffff;
-  --bg-sunken: var(--color-ink-200);
+  --bg-sunken: #e2e9f0;
+  --bg-raised: #ffffff;
+  --bg-hover: #e9eff5;
 
   /* ---- type ---- */
-  --fg: var(--color-ink-800);
-  --fg-muted: #4e5649;
-  --fg-faint: #5c6457;
+  --fg: #0c1b2e;
+  --fg-muted: #44556a;
+  --fg-faint: #55667b;
 
   /* ---- structure ---- */
-  --border: rgb(48 55 45 / 0.10);
-  --border-strong: rgb(48 55 45 / 0.22);
+  --border: rgb(12 27 46 / 0.11);
+  --border-strong: rgb(12 27 46 / 0.24);
 
   /*
-   * Brand. --accent is the sage surface and --accent-fg the ink that sits on
-   * it; --accent-ink is the same hue for text and icons on a pale background,
-   * where the surface tone would be invisible.
+   * One accent, used for one thing: what you can press, and what is selected.
+   * Status, direction and the lines themselves each have colours of their own,
+   * so blue on this app always means "this is a control".
    */
-  --accent: var(--color-signal-400);
-  --accent-fg: #2a3127;
-  --accent-ink: var(--color-signal-500);
-  --focus-ring: var(--color-signal-500);
+  --accent: #0b4fd6;
+  --accent-fg: #ffffff;
+  --accent-ink: #0b4fd6;
+  --accent-soft: #e3ecfd;
+  --focus-ring: #0b4fd6;
 
-  --shadow-card: 0 1px 2px rgb(48 55 45 / 0.05), 0 10px 28px -20px rgb(48 55 45 / 0.28);
+  --shadow-card: 0 1px 2px rgb(12 27 46 / 0.06), 0 8px 24px -18px rgb(12 27 46 / 0.35);
+
+  /*
+   * The board: the enamelled navy panel a journey is shown on, the same in
+   * both themes, the way a sign over a platform does not change at night.
+   */
+  --board-bg: #0c2340;
+  --board-fg: #ffffff;
+  --board-muted: #adc0d8;
+  --board-rule: rgb(255 255 255 / 0.15);
+  --board-well: rgb(255 255 255 / 0.1);
+  --board-live: #6fe0a3;
+  --board-late: #ffc857;
 
   /* ---- transit status ---- */
-  --status-live-bg: #c2f8cb;
-  --status-live-fg: #156137;
-  --status-expected-bg: #dceaf7;
-  --status-expected-fg: #1c4c72;
-  --status-delayed-bg: #fbe8b4;
-  --status-delayed-fg: #7a4a06;
-  --status-disruption-bg: #f6dad7;
-  --status-disruption-fg: #8c2420;
-  /* Solid attention pill — a count, not a surface. */
-  --count-bg: #9b2c25;
+  --status-live-bg: #d5f2e1;
+  --status-live-fg: #0b5c34;
+  --status-expected-bg: #e3ecfd;
+  --status-expected-fg: #123f94;
+  --status-delayed-bg: #ffe9bd;
+  --status-delayed-fg: #724300;
+  --status-disruption-bg: #fbdfdc;
+  --status-disruption-fg: #931d16;
+  --count-bg: #b3261e;
   --count-fg: #ffffff;
-  /* Ink for a solid warning fill, which inverts between themes. */
   --on-warn: #ffffff;
 
   /*
-   * The platform tag. A platform number is wayfinding, not status and not
-   * brand, so it gets a ground and an ink of its own rather than borrowing
-   * the sage — which made it read as one more muted label — or a status hue,
-   * which would have said "late" or "fine" about a number that says neither.
-   * Cool and sign-like, the way a departure board posts one. 7.81:1.
+   * A platform number is a sign, so it is drawn as one: white on navy in the
+   * light theme, navy on white in the dark one. Nothing else in either theme
+   * is reversed out like that, and the eye finds it without reading.
    */
-  --platform-bg: #e9eff7;
-  --platform-fg: #1c4c72;
-  --platform-label: #3b6486;
+  --platform-bg: #0c2340;
+  --platform-fg: #ffffff;
+  --platform-label: #b7c8de;
 
-  /*
-   * Direction colours. Deliberately outside the status palette (green / amber
-   * / red) and outside the brand hue, so "which way is it going" never reads
-   * as "is it late" nor as "this is selected".
-   */
-  --dir-a: #27508f;
-  --dir-a-surface: rgb(47 95 168 / 0.10);
-  --dir-a-border: rgb(47 95 168 / 0.28);
-  --dir-b: #5d3680;
-  --dir-b-surface: rgb(111 65 150 / 0.10);
-  --dir-b-border: rgb(111 65 150 / 0.28);
-  --spine-a: #2f5fa8;
-  --spine-b: #6f4196;
-  --dir-c: #555d50;
-  --dir-c-surface: rgb(110 119 104 / 0.12);
-  --dir-c-border: rgb(110 119 104 / 0.30);
-  --dir-d: #7a4f06;
-  --dir-d-surface: rgb(138 90 8 / 0.10);
-  --dir-d-border: rgb(138 90 8 / 0.28);
+  /* Direction: outside the status hues and outside the accent. */
+  --dir-a: #0b5f6e;
+  --dir-a-surface: rgb(11 111 128 / 0.11);
+  --dir-a-border: rgb(11 111 128 / 0.3);
+  --dir-b: #8a2867;
+  --dir-b-surface: rgb(154 48 116 / 0.1);
+  --dir-b-border: rgb(154 48 116 / 0.28);
+  --spine-a: #0f7c8e;
+  --spine-b: #a23a7e;
+  --dir-c: #44556a;
+  --dir-c-surface: rgb(68 85 106 / 0.11);
+  --dir-c-border: rgb(68 85 106 / 0.28);
+  --dir-d: #724300;
+  --dir-d-surface: rgb(138 82 0 / 0.1);
+  --dir-d-border: rgb(138 82 0 / 0.28);
 
   /* Express: a property of the service, never a status or a direction. */
-  --express: #1f6f7f;
-  --express-surface: rgb(31 111 127 / 0.12);
-  --express-border: rgb(31 111 127 / 0.30);
+  --express: #4b34a8;
+  --express-surface: rgb(75 52 168 / 0.12);
+  --express-border: rgb(75 52 168 / 0.3);
 
-  /* Journey palette: pastel grounds with text dark enough to read on them. */
-  --tile-blue-bg: #dceaf7;
-  --tile-blue-fg: #1c4c72;
-  --tile-violet-bg: #e9e2f4;
-  --tile-violet-fg: #553281;
-  --tile-amber-bg: #fbe8b4;
-  --tile-amber-fg: #7a4a06;
-  --tile-teal-bg: #d6ece9;
-  --tile-teal-fg: #16605a;
-  --tile-rose-bg: #f6dad7;
-  --tile-rose-fg: #8c2420;
-  --tile-green-bg: #c2f8cb;
-  --tile-green-fg: #156137;
+  --tile-blue-bg: #e3ecfd;
+  --tile-blue-fg: #123f94;
+  --tile-violet-bg: #e9e4fa;
+  --tile-violet-fg: #4b34a8;
+  --tile-amber-bg: #ffe9bd;
+  --tile-amber-fg: #724300;
+  --tile-teal-bg: #d6edf0;
+  --tile-teal-fg: #0b5f6e;
+  --tile-rose-bg: #fbdfdc;
+  --tile-rose-fg: #931d16;
+  --tile-green-bg: #d5f2e1;
+  --tile-green-fg: #0b5c34;
   --hero-a: 18%;
   --hero-b: 5%;
   --lift: 0%;
@@ -155,231 +154,84 @@
 }
 
 /*
- * Dark is its own design, not the light theme inverted. The page is a warm
- * charcoal rather than near-black, surfaces lift by a few points instead of
- * relying on borders, and the brand appears as the pale sage — the deep ink
- * that carries text on ivory would disappear here.
+ * Dark, written once. It used to be written twice — here and again under a
+ * media query for riders on "system" — and the two had already drifted apart.
+ * The bootstrap script in <head> now always resolves the theme to an attribute.
  */
-:root[data-theme='dark'],
-:root:not([data-theme='light']) {
-  @media (prefers-color-scheme: dark) {
-    /*
-     * Midnight charcoal, cooled slightly toward green so the lime accent belongs
-     * to it rather than sitting on top of it.
-     *
-     * The surfaces were the reason the old dark theme read as flat: a card only
-     * 1.21:1 above the page has no edge to find. The ladder here spans 1.81:1
-     * from page to the highest surface, and the border is lifted to 1.67:1
-     * against a card, so a card looks like a card without being outlined.
-     */
-    --bg: #0e1513;
-    --bg-sunken: #0a110f;
-    --bg-elevated: #202b27;
-    --bg-raised: #2a3733;
-    --bg-hover: #36443f;
-
-    --fg: #f3f5f0;
-    --fg-muted: #b0bdb5;
-    /* #899890 measured 4.41:1 on a raised surface; this clears AA on all of them. */
-    --fg-faint: #93a29a;
-
-    --border: #35433d;
-    --border-strong: #46554e;
-
-    /*
-     * Lime reads at 11:1 on the page, so unlike the light theme it can be the
-     * text colour as well as the surface — the accent and its ink are the same
-     * hue here, which is what keeps the theme from needing a second green.
-     */
-    --accent: #b5d77a;
-    --accent-fg: #11190d;
-    --accent-ink: #b5d77a;
-    --accent-hover: #c7e895;
-    --accent-muted: #79a96b;
-    --focus-ring: #b5d77a;
-
-    --color-signal-500: #b5d77a;
-    --color-warn-500: #ffd078;
-    --color-alert-500: #ffaaa2;
-
-    --shadow-card: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 36px -24px rgb(0 0 0 / 0.95);
-
-    /* Each status is a ground and an ink, both verified on the ground and again
-       on a bare card, since a badge appears on either. */
-    --status-live-bg: #243b2d;
-    --status-live-fg: #a7e3ac;
-    --status-expected-bg: #263746;
-    --status-expected-fg: #a9d6ff;
-    --status-delayed-bg: #453a23;
-    --status-delayed-fg: #ffd078;
-    --status-disruption-bg: #432b2a;
-    --status-disruption-fg: #ffaaa2;
-    --count-bg: #ffaaa2;
-    --count-fg: #2a110f;
-
-    /* Platform tag, dark.
-
-       A navy tag was a foreign colour here: this theme is green charcoal, and
-       every hue it has is already spoken for — lime is the brand, mint is on
-       time, amber is late, coral is cancelled, sky is an expected platform,
-       violet is a direction, cyan is express. An eighth hue would have had to
-       fight all seven.
-
-       So this one is told apart by value instead. It is the only surface in the
-       dark theme lighter than the card it sits on — a pale stub tinted with the
-       theme's own green-grey, the way a ticket torn off a roll is paler than
-       the hand holding it. It belongs to the green because it is made of it,
-       and it cannot be mistaken for a status because it is not a status
-       colour. 11.75:1. */
-    --platform-bg: #c9d5d2;
-    --platform-fg: #121a17;
-    --platform-label: #3e4b44;
-
-    /* Ink for a solid warning fill. This block and the explicit
-       [data-theme='dark'] one below are the same theme written twice, and
-       this is the one token that had drifted out of them: it was missing
-       here, so anyone on system dark who had never opened the theme picker
-       — the default — got the light value, white, on the bright amber.
-       1.44:1, on every solid warning fill in the app. */
-    --on-warn: #2a1f07;
-
-    --dir-a: #a9d6ff;
-    --dir-a-surface: rgb(169 214 255 / 0.13);
-    --dir-a-border: rgb(169 214 255 / 0.30);
-    --dir-b: #cfb2f0;
-    --dir-b-surface: rgb(207 178 240 / 0.13);
-    --dir-b-border: rgb(207 178 240 / 0.30);
-    --dir-c: #b0bdb5;
-    --dir-c-surface: rgb(176 189 181 / 0.13);
-    --dir-c-border: rgb(176 189 181 / 0.28);
-    --dir-d: #ffd078;
-    --dir-d-surface: rgb(255 208 120 / 0.13);
-    --dir-d-border: rgb(255 208 120 / 0.30);
-    --express: #8fd9e8;
-    --express-surface: rgb(143 217 232 / 0.13);
-    --express-border: rgb(143 217 232 / 0.30);
-
-    --tile-blue-bg: #263746;
-    --tile-blue-fg: #a9d6ff;
-    --tile-violet-bg: #332a46;
-    --tile-violet-fg: #cfb2f0;
-    --tile-amber-bg: #453a23;
-    --tile-amber-fg: #ffd078;
-    --tile-teal-bg: #1f383c;
-    --tile-teal-fg: #8fd9e8;
-    --tile-rose-bg: #432b2a;
-    --tile-rose-fg: #ffaaa2;
-    --tile-green-bg: #243b2d;
-    --tile-green-fg: #a7e3ac;
-    --hero-a: 34%;
-    --hero-b: 10%;
-    --lift: 38%;
-    color-scheme: dark;
-  }
-}
-
 :root[data-theme='dark'] {
-  /*
-   * Midnight charcoal, cooled slightly toward green so the lime accent belongs
-   * to it rather than sitting on top of it.
-   *
-   * The surfaces were the reason the old dark theme read as flat: a card only
-   * 1.21:1 above the page has no edge to find. The ladder here spans 1.81:1
-   * from page to the highest surface, and the border is lifted to 1.67:1
-   * against a card, so a card looks like a card without being outlined.
-   */
-  --bg: #0e1513;
-  --bg-sunken: #0a110f;
-  --bg-elevated: #202b27;
-  --bg-raised: #2a3733;
-  --bg-hover: #36443f;
+  --bg: #0a121c;
+  --bg-sunken: #060c14;
+  --bg-elevated: #14202e;
+  --bg-raised: #1c2a3a;
+  --bg-hover: #25364a;
 
-  --fg: #f3f5f0;
-  --fg-muted: #b0bdb5;
-  /* #899890 measured 4.41:1 on a raised surface; this clears AA on all of them. */
-  --fg-faint: #93a29a;
+  --fg: #eff4fa;
+  --fg-muted: #afbdce;
+  --fg-faint: #8fa0b4;
 
-  --border: #35433d;
-  --border-strong: #46554e;
+  --border: #25354a;
+  --border-strong: #3a4d65;
 
-  /*
-   * Lime reads at 11:1 on the page, so unlike the light theme it can be the
-   * text colour as well as the surface — the accent and its ink are the same
-   * hue here, which is what keeps the theme from needing a second green.
-   */
-  --accent: #b5d77a;
-  --accent-fg: #11190d;
-  --accent-ink: #b5d77a;
-  --accent-hover: #c7e895;
-  --accent-muted: #79a96b;
-  --focus-ring: #b5d77a;
+  --accent: #7db0ff;
+  --accent-fg: #061a38;
+  --accent-ink: #8fbbff;
+  --accent-soft: #1b2f4e;
+  --focus-ring: #8fbbff;
 
-  --color-signal-500: #b5d77a;
-  --color-warn-500: #ffd078;
-  --color-alert-500: #ffaaa2;
+  --color-signal-500: #4fd38d;
+  --color-warn-500: #ffc857;
+  --color-alert-500: #ff9d94;
 
   --shadow-card: 0 1px 2px rgb(0 0 0 / 0.5), 0 16px 36px -24px rgb(0 0 0 / 0.95);
 
-  /* Each status is a ground and an ink, both verified on the ground and again
-     on a bare card, since a badge appears on either. */
-  --status-live-bg: #243b2d;
-  --status-live-fg: #a7e3ac;
-  --status-expected-bg: #263746;
-  --status-expected-fg: #a9d6ff;
-  --status-delayed-bg: #453a23;
-  --status-delayed-fg: #ffd078;
-  --status-disruption-bg: #432b2a;
-  --status-disruption-fg: #ffaaa2;
-  --count-bg: #ffaaa2;
-  --count-fg: #2a110f;
+  --board-bg: #12294a;
 
-  /* Platform tag, dark.
+  --status-live-bg: #143827;
+  --status-live-fg: #86e5b1;
+  --status-expected-bg: #1b2f4e;
+  --status-expected-fg: #a9caff;
+  --status-delayed-bg: #42330f;
+  --status-delayed-fg: #ffd37a;
+  --status-disruption-bg: #48211f;
+  --status-disruption-fg: #ffb0a8;
+  --count-bg: #ff9d94;
+  --count-fg: #33100d;
+  --on-warn: #2b1c00;
 
-     A navy tag was a foreign colour here: this theme is green charcoal, and
-     every hue it has is already spoken for — lime is the brand, mint is on
-     time, amber is late, coral is cancelled, sky is an expected platform,
-     violet is a direction, cyan is express. An eighth hue would have had to
-     fight all seven.
+  --platform-bg: #e8eff8;
+  --platform-fg: #0c1b2e;
+  --platform-label: #44556a;
 
-     So this one is told apart by value instead. It is the only surface in the
-     dark theme lighter than the card it sits on — a pale stub tinted with the
-     theme's own green-grey, the way a ticket torn off a roll is paler than
-     the hand holding it. It belongs to the green because it is made of it,
-     and it cannot be mistaken for a status because it is not a status
-     colour. 11.75:1. */
-  --platform-bg: #c9d5d2;
-  --platform-fg: #121a17;
-  --platform-label: #3e4b44;
-  --on-warn: #2a1f07;
+  --dir-a: #74d3e2;
+  --dir-a-surface: rgb(116 211 226 / 0.13);
+  --dir-a-border: rgb(116 211 226 / 0.3);
+  --dir-b: #f0a3d2;
+  --dir-b-surface: rgb(240 163 210 / 0.13);
+  --dir-b-border: rgb(240 163 210 / 0.3);
+  --spine-a: #2fa5b8;
+  --spine-b: #cf62a8;
+  --dir-c: #afbdce;
+  --dir-c-surface: rgb(175 189 206 / 0.13);
+  --dir-c-border: rgb(175 189 206 / 0.28);
+  --dir-d: #ffd37a;
+  --dir-d-surface: rgb(255 211 122 / 0.13);
+  --dir-d-border: rgb(255 211 122 / 0.3);
+  --express: #c0b2ff;
+  --express-surface: rgb(192 178 255 / 0.14);
+  --express-border: rgb(192 178 255 / 0.3);
 
-  --dir-a: #a9d6ff;
-  --dir-a-surface: rgb(169 214 255 / 0.13);
-  --dir-a-border: rgb(169 214 255 / 0.30);
-  --dir-b: #cfb2f0;
-  --dir-b-surface: rgb(207 178 240 / 0.13);
-  --dir-b-border: rgb(207 178 240 / 0.30);
-  --dir-c: #b0bdb5;
-  --dir-c-surface: rgb(176 189 181 / 0.13);
-  --dir-c-border: rgb(176 189 181 / 0.28);
-  --dir-d: #ffd078;
-  --dir-d-surface: rgb(255 208 120 / 0.13);
-  --dir-d-border: rgb(255 208 120 / 0.30);
-  --express: #8fd9e8;
-  --express-surface: rgb(143 217 232 / 0.13);
-  --express-border: rgb(143 217 232 / 0.30);
-
-  --tile-blue-bg: #263746;
-  --tile-blue-fg: #a9d6ff;
-  --tile-violet-bg: #332a46;
-  --tile-violet-fg: #cfb2f0;
-  --tile-amber-bg: #453a23;
-  --tile-amber-fg: #ffd078;
-  --tile-teal-bg: #1f383c;
-  --tile-teal-fg: #8fd9e8;
-  --tile-rose-bg: #432b2a;
-  --tile-rose-fg: #ffaaa2;
-  --tile-green-bg: #243b2d;
-  --tile-green-fg: #a7e3ac;
+  --tile-blue-bg: #1b2f4e;
+  --tile-blue-fg: #a9caff;
+  --tile-violet-bg: #2b2650;
+  --tile-violet-fg: #c0b2ff;
+  --tile-amber-bg: #42330f;
+  --tile-amber-fg: #ffd37a;
+  --tile-teal-bg: #12363d;
+  --tile-teal-fg: #74d3e2;
+  --tile-rose-bg: #48211f;
+  --tile-rose-fg: #ffb0a8;
+  --tile-green-bg: #143827;
+  --tile-green-fg: #86e5b1;
   --hero-a: 34%;
   --hero-b: 10%;
   --lift: 38%;
@@ -403,6 +255,25 @@ body {
   overscroll-behavior-y: none;
 }
 
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+}
+h1 {
+  text-wrap: balance;
+}
+
+/* A press should be felt. The scale property, not transform, because map
+   markers and the hanging lamp are positioned with transform. */
+:where(button, a):where(:not(.gt-marker)) {
+  transition-property: color, background-color, border-color, box-shadow, transform, scale, opacity;
+  transition-duration: 160ms;
+}
+:where(button:not(.gt-marker):not(:disabled)):active {
+  scale: 0.975;
+}
+
 /*
  * Defined with @utility (not @layer utilities) so Tailwind generates variants
  * for them — `sm:surface` and `md:pt-safe` have to work.
@@ -421,12 +292,57 @@ body {
 @utility text-faint {
   color: var(--fg-faint);
 }
+@utility font-display {
+  font-family: var(--font-display);
+}
+/* A heading over a list. A plain sentence-case line, not a shouted label. */
+@utility section-title {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  color: var(--fg);
+}
+@utility board {
+  background: var(--board-bg);
+  color: var(--board-fg);
+  /* Status inks are tuned for the page; on the board they need the board's. */
+  --color-signal-500: var(--board-live);
+  --color-signal-600: var(--board-live);
+  --color-signal-300: var(--board-live);
+  --color-warn-500: var(--board-late);
+  --fg-muted: var(--board-muted);
+  --fg-faint: var(--board-muted);
+  --focus-ring: #ffffff;
+}
+/* The same panel on an ordinary surface, for a page that already has a board. */
+@utility board-plain {
+  --board-bg: var(--bg-elevated);
+  --board-fg: var(--fg);
+  --board-muted: var(--fg-muted);
+  --board-rule: var(--border-strong);
+  --board-well: var(--bg-sunken);
+  --board-live: var(--status-live-fg);
+  --board-late: var(--color-warn-500);
+  background: var(--board-bg);
+  color: var(--board-fg);
+  border: 1px solid var(--border);
+}
 @utility tabular {
+  font-family: var(--font-display);
   font-variant-numeric: tabular-nums;
   font-feature-settings: 'tnum';
 }
 @utility pt-safe {
   padding-top: env(safe-area-inset-top);
+}
+/* Padding and the notch together. Beside a plain pt-*, pt-safe replaces it and
+   does not add to it, which left screens hard against the top of any phone
+   without a notch. Write pt-safe-16, not "pt-16 pt-safe". */
+@utility pt-safe-* {
+  padding-top: calc(var(--spacing) * --value(integer) + env(safe-area-inset-top));
+}
+@utility pb-safe-* {
+  padding-bottom: calc(var(--spacing) * --value(integer) + env(safe-area-inset-bottom));
 }
 @utility pb-safe {
   padding-bottom: env(safe-area-inset-bottom);
@@ -458,7 +374,7 @@ body {
 
 @keyframes pulse-ring {
   0% {
-    box-shadow: 0 0 0 0 color-mix(in oklab, var(--accent) 55%, transparent);
+    box-shadow: 0 0 0 0 color-mix(in oklab, var(--pulse, var(--color-signal-500)) 55%, transparent);
   }
   70% {
     box-shadow: 0 0 0 7px transparent;
@@ -492,6 +408,30 @@ body {
   100% {
     transform: translateX(100%);
   }
+}
+
+@keyframes page-in {
+  from {
+    opacity: 0;
+  }
+}
+/* Opacity only: a transform here would become the containing block for every
+   position:fixed child on the page. */
+.page-in {
+  animation: page-in 0.2s ease-out;
+}
+
+/*
+ * A vehicle crossing the leg it is on. It eases onto each reported position
+ * and then stands there; it does not spend the whole gap between polls
+ * drifting, which left it a full poll behind the truth all the time.
+ */
+.glide {
+  transition:
+    left 2.4s cubic-bezier(0.33, 0, 0.2, 1),
+    top 2.4s cubic-bezier(0.33, 0, 0.2, 1),
+    width 2.4s cubic-bezier(0.33, 0, 0.2, 1),
+    height 2.4s cubic-bezier(0.33, 0, 0.2, 1);
 }
 
 .animate-rise {
@@ -587,9 +527,9 @@ body {
 /* The vehicle carrying the rider's own journey. */
 .gt-marker[data-mine='true'] {
   /* Enough to find it, not enough to cover its neighbours. */
-  outline: 2px solid #34d399;
+  outline: 2px solid var(--accent-ink);
   outline-offset: 0;
-  box-shadow: 0 0 0 3px rgb(52 211 153 / 0.3), var(--shadow-card) !important;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-ink) 30%, transparent), var(--shadow-card) !important;
   z-index: 4;
 }
 
@@ -681,7 +621,7 @@ body {
    "Transit", the planner subtitle lost "through", and the line page hid its
    own favourite button behind the lamp.
 
-   So pages reserve a gutter for it. Only on narrow screens — above 768px the
+   So pages reserve a gutter for it. Only on narrow screens — above 1024px the
    centred content column no longer reaches the right edge, and the lamp sits
    harmlessly beside it — and only while the lamp is actually switched on,
    which AppShell reports on the wrapper. */
@@ -689,7 +629,7 @@ body {
   --dangle-gutter: 0px;
 }
 
-@media (max-width: 767px) {
+@media (max-width: 1023px) {
   [data-dangle='on'] {
     --dangle-gutter: 68px;
     /* How far down the lamp reaches, so a header can be told to stand at least
@@ -760,13 +700,6 @@ body {
   filter: invert(1) brightness(1.6);
 }
 
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='light']) .maplibregl-ctrl-group button .maplibregl-ctrl-icon,
-  :root:not([data-theme='light']) .maplibregl-ctrl-group button span {
-    filter: invert(1) brightness(1.6);
-  }
-}
-
 /* The attribution is a legal requirement, not a headline: it keeps its own
    corner instead of running the width of the screen. */
 .maplibregl-ctrl-bottom-left,
@@ -831,7 +764,7 @@ body {
   height: 24px !important;
   opacity: 1 !important;
   border-radius: 999px;
-  box-shadow: 0 0 0 2px #34d399;
+  box-shadow: 0 0 0 2px var(--accent-ink);
 }
 .gt-marker[data-mine='true'][data-mode] {
   opacity: 1 !important;

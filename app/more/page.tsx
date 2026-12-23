@@ -8,7 +8,7 @@ import { config } from '@/lib/transit/config';
 export const metadata: Metadata = { title: 'More' };
 
 const LINKS = [
-  { href: '/plan', title: 'Plan a trip', body: 'Direct services between two stops.' },
+  { href: '/plan', title: 'Plan a trip', body: 'Trains and buses between any two stops, with changes.' },
   { href: '/routes', title: 'Routes', body: 'Every GO Train line and GO Bus route.' },
   { href: '/alerts', title: 'Alerts', body: 'Delays currently reported in service.' },
   { href: '/about', title: 'About & attribution', body: 'Who runs this app and where the data comes from.' },
@@ -22,7 +22,7 @@ export default function MorePage() {
       </header>
 
       <section className="mb-6">
-        <h2 className="pr-dangle px-1 pb-2 text-mini font-semibold tracking-wide text-faint uppercase">
+        <h2 className="pr-dangle px-1 pb-2 section-title">
           Notifications
         </h2>
         <div className="rounded-2xl border px-4 py-4 hairline bg-[var(--bg-elevated)]">
@@ -31,7 +31,7 @@ export default function MorePage() {
       </section>
 
       <section className="mb-6">
-        <h2 className="px-1 pb-2 text-mini font-semibold tracking-wide text-faint uppercase">
+        <h2 className="px-1 pb-2 section-title">
           Appearance
         </h2>
         <div className="rounded-2xl border px-4 py-4 hairline bg-[var(--bg-elevated)]">
@@ -40,7 +40,7 @@ export default function MorePage() {
       </section>
 
       <section className="mb-6">
-        <h2 className="px-1 pb-2 text-mini font-semibold tracking-wide text-faint uppercase">
+        <h2 className="px-1 pb-2 section-title">
           Signal shortcut
         </h2>
         <div className="rounded-2xl border px-4 py-4 hairline bg-[var(--bg-elevated)]">

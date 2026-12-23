@@ -73,7 +73,7 @@ export function StationScreen({
               {m === 'train' ? 'Train' : 'Bus'}
             </span>
           ))}
-          {stop.wheelchair ? <span>· Accessible</span> : null}
+          {stop.wheelchair ? <span>Wheelchair accessible</span> : null}
           {related.length ? (
             <span className="w-full">incl. {related.map((s) => s.name).join(', ')}</span>
           ) : null}

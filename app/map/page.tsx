@@ -1,9 +1,13 @@
 import type { Metadata } from 'next';
 import { MapView } from '@/components/map/MapView';
 import { getProvider } from '@/lib/transit/provider';
+import type { TransitStop } from '@/lib/transit/types';
 
 export const metadata: Metadata = { title: 'Live map' };
 export const dynamic = 'force-dynamic';
+
+/** The links to GO's own site are not used on the map. */
+const withoutLink = ({ url: _url, ...stop }: TransitStop): TransitStop => stop;
 
 export default async function MapPage() {
   const provider = await getProvider();
@@ -13,5 +17,5 @@ export default async function MapPage() {
     provider.getRoutes().catch(() => []),
   ]);
 
-  return <MapView stops={stops} routes={routes} />;
+  return <MapView stops={stops.map(withoutLink)} routes={routes} />;
 }

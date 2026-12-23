@@ -7,13 +7,14 @@ import type { ReactNode } from 'react';
 import { useDangleStops } from '@/lib/client/dangleStops';
 import { useOnline } from '@/lib/client/useTransit';
 import { ActiveTripBar } from '@/components/trips/ActiveTripBar';
+import { VehicleGlyph } from '@/components/ui/primitives';
 import { SignalDangle } from '@/components/ui/SignalDangle';
 
 const NAV = [
   { href: '/', label: 'Home', icon: HomeIcon },
   { href: '/map', label: 'Map', icon: MapIcon },
   { href: '/stations', label: 'Stations', icon: StationIcon },
-  { href: '/favorites', label: 'Favorites', icon: StarIcon },
+  { href: '/favorites', label: 'Favourites', icon: StarIcon },
   { href: '/more', label: 'More', icon: MoreIcon },
 ] as const;
 
@@ -63,7 +64,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         {!online ? (
-          <div className="sticky top-0 z-40 bg-warn-500/15 px-4 py-2 text-center text-xs font-medium text-warn-500 pt-safe">
+          <div className="sticky top-0 z-40 bg-warn-500/15 px-4 pt-safe-2 pb-2 text-center text-xs font-medium text-warn-500">
             You&rsquo;re offline — showing the latest information we had.
           </div>
         ) : null}
@@ -106,10 +107,7 @@ export function Wordmark({ className }: { className?: string }) {
   return (
     <span className={clsx('flex items-center gap-2', className)}>
       <span className="grid size-8 place-items-center rounded-xl bg-[var(--accent)] text-[var(--accent-fg)]">
-        <svg viewBox="0 0 20 20" className="size-5" fill="none" aria-hidden>
-          <path d="M4 14.5 9 5l3 5.5L14.5 6" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
-          <circle cx="15.5" cy="14" r="1.6" fill="currentColor" />
-        </svg>
+        <VehicleGlyph type="train" className="size-5" />
       </span>
       <span className="text-body font-semibold tracking-tight">GO Tracker</span>
     </span>

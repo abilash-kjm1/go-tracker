@@ -3,6 +3,7 @@ import 'server-only';
 import { list, put, remove } from '../server/store';
 import { deviceId, type PushSubscriptionRecord } from './pushDevice';
 import type { TransitAlert } from './types';
+import { stableRouteId } from './routeId';
 
 /**
  * "Tell me when my line is in trouble."
@@ -50,9 +51,11 @@ export async function addLineWatch(
   routeId: string,
   routeName: string,
 ): Promise<void> {
-  const key = watchKey(subscription.endpoint, routeId);
+  // Any copy under the line's old, dated id goes first, or both would push.
+  await dropLineWatch(subscription.endpoint, routeId);
+  const key = watchKey(subscription.endpoint, stableRouteId(routeId));
   await put(SET, key, {
-    routeId,
+    routeId: stableRouteId(routeId),
     routeName,
     subscription,
     createdAt: Date.now(),
@@ -60,7 +63,12 @@ export async function addLineWatch(
 }
 
 export async function dropLineWatch(endpoint: string, routeId: string): Promise<void> {
-  await remove(SET, watchKey(endpoint, routeId));
+  const prefix = `${deviceId(endpoint)}:`;
+  const line = stableRouteId(routeId);
+  const held = (await listLineWatches()).filter(
+    ({ key, value }) => key.startsWith(prefix) && stableRouteId(value.routeId) === line,
+  );
+  await Promise.all(held.map(({ key }) => remove(SET, key)));
 }
 
 export async function listLineWatches(): Promise<Array<{ key: string; value: LineWatch }>> {
@@ -70,9 +78,13 @@ export async function listLineWatches(): Promise<Array<{ key: string; value: Lin
 /** Which lines this one phone follows. */
 export async function lineWatchesFor(endpoint: string): Promise<LineWatch[]> {
   const prefix = `${deviceId(endpoint)}:`;
-  return (await listLineWatches())
-    .filter(({ key }) => key.startsWith(prefix))
-    .map(({ value }) => value);
+  const byLine = new Map<string, LineWatch>();
+  for (const { key, value } of await listLineWatches()) {
+    if (!key.startsWith(prefix)) continue;
+    const routeId = stableRouteId(value.routeId);
+    byLine.set(routeId, { ...value, routeId });
+  }
+  return [...byLine.values()];
 }
 
 export type LineAction =
@@ -93,7 +105,10 @@ export function decideLine(
   now = Date.now(),
 ): LineAction {
   const alert = alerts.find(
-    (a) => a.scope.kind === 'route' && a.scope.id === watch.routeId && a.severity === 'severe',
+    (a) =>
+      a.scope.kind === 'route' &&
+      stableRouteId(a.scope.id ?? '') === stableRouteId(watch.routeId) &&
+      a.severity === 'severe',
   );
 
   if (alert) {

@@ -3,13 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ApiEnvelope, DataFreshness } from '@/lib/transit/types';
 
+/** What the data is, or that the first answer has not arrived yet. */
+export type Freshness = DataFreshness | 'checking';
+
 export interface LiveState<T> {
   data: T | null;
   meta: ApiEnvelope<T>['meta'] | null;
   error: string | null;
   loading: boolean;
   /** Freshness after accounting for fetch failures and the browser being offline. */
-  freshness: DataFreshness;
+  freshness: Freshness;
   refresh: () => void;
 }
 
@@ -20,14 +23,38 @@ interface Options {
 }
 
 /**
+ * The last answer to each URL, so going back to a board shows it at once and
+ * refreshes underneath instead of starting again from grey boxes. Short-lived:
+ * past this age an old board is worse than a moment's wait for a new one.
+ */
+const recent = new Map<string, { at: number; body: ApiEnvelope<unknown> }>();
+const RECENT_MS = 90_000;
+
+function recall<T>(url: string | null): ApiEnvelope<T> | null {
+  const hit = url ? recent.get(url) : undefined;
+  return hit && Date.now() - hit.at < RECENT_MS ? (hit.body as ApiEnvelope<T>) : null;
+}
+
+function keep(url: string, body: ApiEnvelope<unknown>) {
+  recent.delete(url);
+  recent.set(url, { at: Date.now(), body });
+  if (recent.size > 40) recent.delete(recent.keys().next().value!);
+}
+
+/**
  * Polls one of our API routes. Pauses while the tab is hidden and while the
  * browser is offline, and keeps the last payload on screen (clearly labelled)
  * rather than blanking the UI when a refresh fails.
  */
 export function useTransit<T>(url: string | null, { intervalMs = 0, enabled = true }: Options = {}) {
-  const [data, setData] = useState<T | null>(null);
-  const [meta, setMeta] = useState<ApiEnvelope<T>['meta'] | null>(null);
-  const [error, setError] = useState<string | null>(null);
+  // Kept with the URL it answers. Data used to outlive the question, so a new
+  // journey was headed with its own two stations over the last one's trains
+  // until the reply came in.
+  const [answer, setAnswer] = useState<{ url: string; body: ApiEnvelope<T> } | null>(() => {
+    const body = recall<T>(url);
+    return url && body ? { url, body } : null;
+  });
+  const [failure, setFailure] = useState<{ url: string; message: string } | null>(null);
   const [loading, setLoading] = useState(Boolean(url && enabled));
   const abortRef = useRef<AbortController | null>(null);
   const urlRef = useRef(url);
@@ -46,14 +73,15 @@ export function useTransit<T>(url: string | null, { intervalMs = 0, enabled = tr
       const res = await fetch(target, { signal: controller.signal });
       const body = await res.json();
       if (!res.ok) throw new Error(body?.error ?? `Request failed (${res.status})`);
-      setData((body as ApiEnvelope<T>).data);
-      setMeta((body as ApiEnvelope<T>).meta);
-      setError(null);
+      keep(target, body);
+      setAnswer({ url: target, body });
+      setFailure(null);
     } catch (err) {
       if ((err as Error).name === 'AbortError') return;
-      setError(err instanceof Error ? err.message : 'Request failed');
+      setFailure({ url: target, message: err instanceof Error ? err.message : 'Request failed' });
     } finally {
-      setLoading(false);
+      // An aborted request has been replaced by another that is still loading.
+      if (abortRef.current === controller) setLoading(false);
     }
   }, []);
 
@@ -97,7 +125,14 @@ export function useTransit<T>(url: string | null, { intervalMs = 0, enabled = tr
 
   const online = useOnline();
 
-  let freshness: DataFreshness = meta?.freshness ?? 'unavailable';
+  const body = answer && answer.url === url ? answer.body : recall<T>(url);
+  const data = body?.data ?? null;
+  const meta = body?.meta ?? null;
+  const error = failure && failure.url === url ? failure.message : null;
+
+  // Nothing back yet is not the same as nothing available. Every screen used to
+  // open on a red "live data unavailable" until its first reply came in.
+  let freshness: Freshness = meta?.freshness ?? 'checking';
   if (!online && data) freshness = 'stale';
   if (error && !data) freshness = 'unavailable';
   if (error && data) freshness = 'stale';

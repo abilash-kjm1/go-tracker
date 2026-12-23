@@ -1,7 +1,9 @@
 'use client';
 
 import Link from 'next/link';
+import { VehicleGlyph } from '@/components/ui/primitives';
 import { useEffect } from 'react';
+import { useOnline } from '@/lib/client/useTransit';
 
 /**
  * What a rider sees when a page throws.
@@ -18,26 +20,28 @@ export default function Error({
   error: Error & { digest?: string };
   reset: () => void;
 }) {
+  const online = useOnline();
   useEffect(() => {
     // The digest is the only handle on the server-side log for this failure.
     console.error('Page error', error.digest ?? '', error);
   }, [error]);
 
   return (
-    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 px-4 py-16 text-center pt-safe">
+    <div className="mx-auto flex w-full max-w-md flex-col items-center gap-4 px-4 pt-safe-20 pb-16 text-center">
       <span
         aria-hidden
-        className="grid size-14 place-items-center rounded-2xl text-[26px]"
+        className="grid size-14 place-items-center rounded-2xl"
         style={{ background: 'var(--tile-amber-bg)', color: 'var(--tile-amber-fg)' }}
       >
-        ⚠
+        <VehicleGlyph type="train" className="size-7" />
       </span>
 
       <div>
         <h1 className="text-[22px] font-semibold tracking-tight">This screen didn&rsquo;t load</h1>
         <p className="mt-1.5 text-ui leading-relaxed text-muted">
-          Something failed on our side, most likely a live GO feed that stopped answering.
-          Timetables are built into the app and still work.
+          {online
+            ? 'Something failed on our side, most likely a live GO feed that stopped answering. Timetables are built into the app and still work.'
+            : 'You are offline, and this screen has not been opened on this device before. Screens you have already visited still work.'}
         </p>
       </div>
 

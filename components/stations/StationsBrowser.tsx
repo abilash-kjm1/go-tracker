@@ -15,6 +15,9 @@ type ModeFilter = 'all' | VehicleType;
  * The full stop directory — 800+ entries, so it filters client-side and
  * renders a bounded slice rather than the whole list at once.
  */
+/** Every train station, near enough, before the list has to be asked for more. */
+const FIRST_ROWS = 80;
+
 export function StationsBrowser({
   stops,
   routes = [],
@@ -23,6 +26,7 @@ export function StationsBrowser({
   routes?: TransitRoute[];
 }) {
   const [query, setQuery] = useState('');
+  const [showAll, setShowAll] = useState(false);
   // Buses outnumber trains here; defaulting to one mode hides most of the network.
   const [mode, setMode] = useState<ModeFilter>('all');
   const nearby = useNearby(6);
@@ -39,7 +43,9 @@ export function StationsBrowser({
     const q = query.trim().toLowerCase();
     return stops
       .filter((s) => (mode === 'all' ? true : s.modes.includes(mode)))
-      .filter((s) => (q ? s.name.toLowerCase().includes(q) || s.id.toLowerCase() === q : true));
+      .filter((s) => (q ? s.name.toLowerCase().includes(q) || s.id.toLowerCase() === q : true))
+      // Stations before street corners; alphabetical inside each.
+      .sort((a, b) => Number(b.modes.includes('train')) - Number(a.modes.includes('train')));
   }, [stops, query, mode]);
 
   const nearestById = useMemo(
@@ -92,16 +98,11 @@ export function StationsBrowser({
 
       {pinned.length > 0 && !query ? (
         <section className="mb-5">
-          <h2 className="px-1 pb-2 text-mini font-semibold tracking-wide text-faint uppercase">
+          <h2 className="px-1 pb-2 section-title">
             Pinned
           </h2>
           <ul
-            className="overflow-hidden rounded-2xl border hairline"
-            style={{
-              background:
-                'linear-gradient(180deg, color-mix(in srgb, var(--accent) 7%, var(--bg-elevated)), var(--bg-elevated))',
-              borderColor: 'color-mix(in srgb, var(--accent) 22%, transparent)',
-            }}
+            className="overflow-hidden rounded-2xl border bg-[var(--bg-elevated)] hairline"
           >
             {pinned.map((stop, index) => (
               <StopRow
@@ -121,7 +122,7 @@ export function StationsBrowser({
 
       {nearby.status === 'granted' && nearby.stops.length > 0 && !query ? (
         <section className="mb-5">
-          <h2 className="px-1 pb-2 text-mini font-semibold tracking-wide text-faint uppercase">
+          <h2 className="px-1 pb-2 section-title">
             Nearby
           </h2>
           <ul className="overflow-hidden rounded-2xl border hairline bg-[var(--bg-elevated)]">
@@ -152,7 +153,7 @@ export function StationsBrowser({
       ) : null}
 
       <ul className="overflow-hidden rounded-2xl border pb-0 hairline bg-[var(--bg-elevated)]">
-        {filtered.slice(0, 250).map((stop, index) => (
+        {filtered.slice(0, showAll ? filtered.length : FIRST_ROWS).map((stop, index) => (
           <StopRow
             key={stop.id}
             stop={stop}
@@ -167,10 +168,14 @@ export function StationsBrowser({
         ))}
       </ul>
 
-      {filtered.length > 250 ? (
-        <p className="pb-8 text-center text-small text-muted">
-          Showing the first 250 of {filtered.length}. Keep typing to narrow it down.
-        </p>
+      {!showAll && filtered.length > FIRST_ROWS ? (
+        <button
+          type="button"
+          onClick={() => setShowAll(true)}
+          className="mt-3 mb-8 flex min-h-12 w-full items-center justify-center rounded-2xl border bg-[var(--bg-elevated)] px-4 text-ui font-semibold text-[var(--accent-ink)] hairline"
+        >
+          Show all {filtered.length}
+        </button>
       ) : null}
 
       {filtered.length === 0 ? (

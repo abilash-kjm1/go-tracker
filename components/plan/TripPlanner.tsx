@@ -238,7 +238,7 @@ export function PlannerResults({ planner }: { planner: TripPlannerState }) {
   return (
     <section id="planner-results" className="mt-5" aria-label="Journeys">
       <div className="mb-2 flex items-center justify-between gap-2">
-        <h2 className="text-tiny font-bold tracking-[0.12em] text-faint uppercase">
+        <h2 className=" section-title">
           {from!.name.replace(/\s+GO$/i, '')} → {to!.name.replace(/\s+GO$/i, '')}
         </h2>
         {at ? (

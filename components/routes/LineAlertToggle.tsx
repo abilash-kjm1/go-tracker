@@ -131,7 +131,7 @@ export function LineAlertToggle({
     return (
       <Link
         href="/more"
-        className="flex min-h-14 w-full items-center gap-3 rounded-2xl border px-4 hairline bg-[var(--bg-elevated)]"
+        className="flex min-h-14 w-full items-center gap-3 rounded-2xl border px-4 py-3 hairline bg-[var(--bg-elevated)]"
       >
         <span className="min-w-0 flex-1">
           <span className="block text-ui font-semibold">Alerts for this line</span>
@@ -154,7 +154,7 @@ export function LineAlertToggle({
         onClick={toggle}
         disabled={state === 'checking' || state === 'busy'}
         aria-pressed={on}
-        className="flex min-h-14 w-full items-center gap-3 rounded-2xl border px-4 text-left transition-colors hairline disabled:opacity-60"
+        className="flex min-h-14 w-full items-center gap-3 rounded-2xl border px-4 py-3 text-left transition-colors hairline disabled:opacity-60"
         style={
           on
             ? { background: 'var(--status-live-bg)', borderColor: 'transparent' }

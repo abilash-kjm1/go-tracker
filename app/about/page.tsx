@@ -34,8 +34,8 @@ export default async function AboutPage() {
         </p>
         <p>
           Map tiles &copy;{' '}
-          <a className="text-[var(--accent-ink)]" href="https://carto.com/attributions">
-            CARTO
+          <a className="text-[var(--accent-ink)]" href="https://versatiles.org">
+            VersaTiles
           </a>
           , map data &copy;{' '}
           <a className="text-[var(--accent-ink)]" href="https://www.openstreetmap.org/copyright">

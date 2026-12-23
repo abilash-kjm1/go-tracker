@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   currentServiceDate,
+  dayLabel,
   formatAge,
   formatClock,
   formatCountdown,
@@ -241,5 +242,15 @@ describe('greeting', () => {
     expect(greeting(utc('2026-07-01T13:00:00Z'))).toBe('Good morning');
     expect(greeting(utc('2026-07-01T18:00:00Z'))).toBe('Good afternoon');
     expect(greeting(utc('2026-07-01T23:00:00Z'))).toBe('Good evening');
+  });
+});
+
+describe('dayLabel', () => {
+  const now = Date.parse('2026-12-23T03:13:00Z'); // 10:13 pm on the 22nd in Toronto
+  it('names another day by Toronto midnight, not UTC', () => {
+    expect(dayLabel('2026-12-23T03:27:00Z', now)).toBe('');
+    expect(dayLabel('2026-12-23T09:22:00Z', now)).toBe('tomorrow');
+    expect(dayLabel('2026-12-24T09:22:00Z', now)).toMatch(/^Thu/);
+    expect(dayLabel(undefined, now)).toBe('');
   });
 });

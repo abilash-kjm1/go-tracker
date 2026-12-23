@@ -43,8 +43,8 @@ export function SearchOverlay({ open, onClose }: { open: boolean; onClose: () =>
         tabIndex={-1}
         className="flex min-h-0 w-full flex-1 flex-col outline-none sm:max-w-2xl sm:flex-none sm:overflow-hidden sm:rounded-3xl sm:border sm:shadow-[0_24px_60px_-20px_rgb(0_0_0/0.45)] sm:hairline sm:surface"
       >
-        <div className="flex items-center gap-2 border-b px-3 py-3 hairline pt-safe sm:pt-3">
-          <SearchIcon className="ml-1 size-5 text-[var(--fg-faint)]" />
+        <div className="focus-ring-host flex items-center gap-3 border-b px-4 pt-safe-3 pb-3 hairline">
+          <SearchIcon className="size-5 shrink-0 text-[var(--accent-ink)]" />
           <input
             ref={inputRef}
             value={query}
@@ -63,7 +63,7 @@ export function SearchOverlay({ open, onClose }: { open: boolean; onClose: () =>
           </button>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto scroll-touch px-3 py-3 pb-safe sm:max-h-[60vh]">
+        <div className="min-h-0 flex-1 overflow-y-auto scroll-touch px-3 pt-3 pb-safe-3 sm:max-h-[60vh]">
           {debounced.length < 2 ? (
             <p className="px-2 py-8 text-center text-sm text-muted">
               Search by station, bus stop, line, route number or trip number.
@@ -92,7 +92,15 @@ export function SearchOverlay({ open, onClose }: { open: boolean; onClose: () =>
                   href={`/stations/${encodeURIComponent(stop.id)}`}
                   onNavigate={onClose}
                   title={stop.name}
-                  subtitle={stop.modes.map((m) => (m === 'train' ? 'Train' : 'Bus')).join(' · ') || stop.id}
+                  subtitle={[
+                    stop.modes.map((m) => (m === 'train' ? 'Train' : 'Bus')).join(' · '),
+                    // One stop each side of the road, both with the same name.
+                    data.stops.some((s) => s.id !== stop.id && s.name === stop.name)
+                      ? `Stop ${stop.id}`
+                      : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                   leading={<ModeIcon type={stop.modes.includes('train') ? 'train' : 'bus'} className="size-5" />}
                 />
               ))}
@@ -137,7 +145,7 @@ export function SearchOverlay({ open, onClose }: { open: boolean; onClose: () =>
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
   return (
     <section className="mb-4">
-      <h2 className="px-2 pb-1 text-mini font-semibold tracking-wide text-faint uppercase">{title}</h2>
+      <h2 className="px-2 pb-1 section-title">{title}</h2>
       <ul className="space-y-1">{children}</ul>
     </section>
   );

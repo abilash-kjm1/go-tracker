@@ -2,251 +2,282 @@
 
 import 'maplibre-gl/dist/maplibre-gl.css';
 
-import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
-import { useEffect, useRef, useState } from 'react';
+import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Marker } from 'maplibre-gl';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { formatClockParts } from '@/lib/transit/time';
 import { basemapBackground, basemapStyle } from '@/components/map/mapStyle';
+import { vehicleWord } from '@/components/ui/primitives';
 import { useTheme } from '@/lib/client/theme';
-import type { TripDetail } from '@/lib/transit/types';
+import { useTransit } from '@/lib/client/useTransit';
+import { pathForTrip } from '@/lib/transit/geo';
+import { isStaleFix, markerMotion } from '@/lib/transit/liveness';
+import type { RouteLine, TripDetail } from '@/lib/transit/types';
+
+type Point = [number, number];
+type View = 'follow' | 'route' | 'free';
+
+const FOLLOW_ZOOM = 12.6;
+const reducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 /**
- * The trip's own map: the journey as a line, the stops as dots, and the
- * vehicle gliding along it. Small, always visible on the trip page, and it
- * keeps the train centred — no hunting for it among every other service.
+ * The trip's own map: the road or track it runs on, its stops, and the vehicle.
+ * Small, always visible on the trip page, and it keeps the vehicle centred — no
+ * hunting for it among every other service.
  */
 export function TripMap({ trip }: { trip: TripDetail }) {
-  // Fitting the whole corridor makes a moving train look frozen — it covers
+  // Fitting the whole corridor makes a moving vehicle look frozen — it covers
   // about a pixel a minute at that scale. Default to riding with it.
-  const [view, setView] = useState<'follow' | 'route' | 'free'>('follow');
+  const [view, setView] = useState<View>('follow');
   const containerRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<MapLibreMap | null>(null);
   const markerRef = useRef<Marker | null>(null);
-  const tweenRef = useRef<number | null>(null);
-  // The map's load handler and the vehicle poll race each other; these let
-  // whichever wins frame the camera exactly once.
-  const framedRef = useRef(false);
-  const vehicleRef = useRef<[number, number] | null>(null);
-  const viewRef = useRef<'follow' | 'route' | 'free'>('follow');
+  const fixRef = useRef<{ fixAt: number; lat: number; lon: number } | null>(null);
+  const viewRef = useRef<View>(view);
+  viewRef.current = view;
   const { resolved } = useTheme();
+  const styledFor = useRef(resolved);
+
+  const { data: lines } = useTransit<RouteLine[]>('/api/transit/lines');
 
   const located = trip.stops.filter((s) => Number.isFinite(s.lat) && Number.isFinite(s.lon));
-  const points = located.map((s) => [s.lon as number, s.lat as number] as [number, number]);
+  const stopKey = located.map((s) => s.stopId).join('|');
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const points = useMemo(() => located.map((s) => [s.lon!, s.lat!] as Point), [stopKey]);
+
+  // The published path where it is this trip's; the stops joined up where not.
+  const path = useMemo(() => {
+    const line = lines?.find((l) => l.id === trip.routeId);
+    return (line && pathForTrip(line.points, points)) ?? points;
+  }, [lines, trip.routeId, points]);
+
   const nextIndex = Math.max(
     located.findIndex((s) => s.status === 'next'),
     located.findIndex((s) => s.status === 'current'),
     located.findIndex((s) => s.status !== 'departed'),
   );
-  const stopFeatures = located.map((s, i) => {
-    const clock = formatClockParts(s.estimatedDeparture ?? s.scheduledDeparture ?? s.scheduledArrival);
-    return {
-      type: 'Feature' as const,
-      properties: {
-        name: s.stopName.replace(/\s+GO(\s+Bus)?$/i, ''),
-        time: clock.time ? `${clock.time} ${clock.suffix}`.trim() : '',
-        state: s.status === 'departed' ? 'past' : i === nextIndex ? 'next' : 'ahead',
-      },
-      geometry: { type: 'Point' as const, coordinates: [s.lon as number, s.lat as number] },
-    };
-  });
-  const stopFeaturesRef = useRef(stopFeatures);
-  stopFeaturesRef.current = stopFeatures;
+  const journey = {
+    type: 'Feature' as const,
+    properties: {},
+    geometry: { type: 'LineString' as const, coordinates: path },
+  };
+  const stops = {
+    type: 'FeatureCollection' as const,
+    features: located.map((s, i) => {
+      const clock = formatClockParts(s.estimatedDeparture ?? s.scheduledDeparture ?? s.scheduledArrival);
+      return {
+        type: 'Feature' as const,
+        properties: {
+          name: s.stopName.replace(/\s+GO(\s+Bus)?$/i, ''),
+          time: clock.time ? `${clock.time} ${clock.suffix}`.trim() : '',
+          state: s.status === 'departed' ? 'past' : i === nextIndex ? 'next' : 'ahead',
+        },
+        geometry: { type: 'Point' as const, coordinates: [s.lon as number, s.lat as number] },
+      };
+    }),
+  };
 
   const vehicle = trip.vehicle;
-  const hasVehicle = Boolean(
-    vehicle && Number.isFinite(vehicle.latitude) && Number.isFinite(vehicle.longitude),
+  const lat = vehicle?.latitude;
+  const lon = vehicle?.longitude;
+  const updatedAt = vehicle?.updatedAt;
+  const hasVehicle = Number.isFinite(lat) && Number.isFinite(lon);
+  const word = vehicleWord(trip.vehicleType);
+
+  const frame = useCallback(
+    (duration: number) => {
+      const map = mapRef.current;
+      if (!map) return;
+      const at = fixRef.current;
+      if (viewRef.current === 'follow' && at) {
+        map.easeTo({ center: [at.lon, at.lat], zoom: FOLLOW_ZOOM, duration });
+      } else if (points.length > 1) {
+        const bounds = points.reduce(
+          (acc, p) => acc.extend(p),
+          new maplibregl.LngLatBounds(points[0], points[0]),
+        );
+        map.fitBounds(bounds, { padding: 36, duration });
+      }
+    },
+    [points],
   );
-  vehicleRef.current = hasVehicle ? [vehicle!.longitude, vehicle!.latitude] : null;
-  viewRef.current = view;
+
+  /*
+    Draws the journey, building its layers if the style has none.
+
+    Run on every style load, not just the first. Switching theme replaces the
+    whole style, layers included, and these used to be added once on the map's
+    own load event — so changing to dark left a bare map with a dot on it.
+  */
+  const draw = useRef<() => void>(() => {});
+  draw.current = () => {
+    const map = mapRef.current;
+    if (!map || !map.getStyle()) return;
+    const existing = map.getSource('journey') as GeoJSONSource | undefined;
+    if (existing) {
+      existing.setData(journey);
+      (map.getSource('journey-stops') as GeoJSONSource).setData(stops);
+      return;
+    }
+    const dark = resolved === 'dark';
+    const ground = basemapBackground(resolved);
+    const color = trip.routeColor ?? '#0b4fd6';
+    map.addSource('journey', { type: 'geojson', data: journey });
+    map.addSource('journey-stops', { type: 'geojson', data: stops });
+    map.addLayer({
+      id: 'journey-casing',
+      type: 'line',
+      source: 'journey',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': dark ? '#eff4fa' : '#ffffff', 'line-width': 7, 'line-opacity': dark ? 0.35 : 1 },
+    });
+    map.addLayer({
+      id: 'journey-line',
+      type: 'line',
+      source: 'journey',
+      layout: { 'line-cap': 'round', 'line-join': 'round' },
+      paint: { 'line-color': color, 'line-width': 4 },
+    });
+    map.addLayer({
+      id: 'journey-stops',
+      type: 'circle',
+      source: 'journey-stops',
+      paint: {
+        'circle-radius': ['match', ['get', 'state'], 'next', 7, 4.5],
+        'circle-color': ['match', ['get', 'state'], 'past', '#94a4b6', 'next', dark ? '#7db0ff' : '#0b4fd6', ground],
+        'circle-stroke-color': ['match', ['get', 'state'], 'past', ground, 'next', '#ffffff', color],
+        'circle-stroke-width': ['match', ['get', 'state'], 'next', 2.5, 2],
+      },
+    });
+    // Every stop is named, so a moving vehicle can be read against the map.
+    map.addLayer({
+      id: 'journey-stop-labels',
+      type: 'symbol',
+      source: 'journey-stops',
+      layout: {
+        'text-field': ['format', ['get', 'name'], {}, '\n', {}, ['get', 'time'], { 'font-scale': 0.85 }],
+        'text-font': ['noto_sans_regular'],
+        'text-size': 12,
+        'text-anchor': 'top',
+        'text-offset': [0, 0.9],
+        'text-optional': true,
+      },
+      paint: {
+        'text-color': dark ? '#eff4fa' : '#0c1b2e',
+        'text-halo-color': ground,
+        'text-halo-width': 1.6,
+      },
+    });
+  };
 
   // ---- create ------------------------------------------------------------
+  const drawable = points.length > 1;
   useEffect(() => {
-    if (!containerRef.current || mapRef.current || points.length < 2) return;
-
+    if (!containerRef.current || !drawable) return;
+    styledFor.current = resolved;
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: basemapStyle(resolved),
       attributionControl: { compact: true },
       dragRotate: false,
       pitchWithRotate: false,
+      // A map in the middle of a page must not swallow the page's own scroll.
+      cooperativeGestures: false,
+      scrollZoom: false,
     });
     mapRef.current = map;
-
-    map.on('load', () => {
-      map.addSource('journey', {
-        type: 'geojson',
-        data: {
-          type: 'Feature',
-          properties: {},
-          geometry: { type: 'LineString', coordinates: points },
-        },
-      });
-      map.addLayer({
-        id: 'journey-line',
-        type: 'line',
-        source: 'journey',
-        layout: { 'line-cap': 'round', 'line-join': 'round' },
-        paint: {
-          'line-color': trip.routeColor ?? '#4f6939',
-          'line-width': 4,
-          'line-opacity': 0.9,
-        },
-      });
-      map.addSource('journey-stops', {
-        type: 'geojson',
-        data: { type: 'FeatureCollection', features: stopFeaturesRef.current },
-      });
-      const lineColor = trip.routeColor ?? '#4f6939';
-      map.addLayer({
-        id: 'journey-stops',
-        type: 'circle',
-        source: 'journey-stops',
-        paint: {
-          'circle-radius': ['match', ['get', 'state'], 'next', 7, 4.5],
-          'circle-color': [
-            'match', ['get', 'state'],
-            'past', '#9aa4b5',
-            'next', '#8a5a08',
-            resolved === 'dark' ? '#171a16' : '#ffffff',
-          ],
-          'circle-stroke-color': ['match', ['get', 'state'], 'past', '#9aa4b5', 'next', '#ffffff', lineColor],
-          'circle-stroke-width': ['match', ['get', 'state'], 'next', 2.5, 2],
-        },
-      });
-      // Every stop is named, so a moving train can be read against the map.
-      map.addLayer({
-        id: 'journey-stop-labels',
-        type: 'symbol',
-        source: 'journey-stops',
-        layout: {
-          'text-field': ['format', ['get', 'name'], {}, '\n', {}, ['get', 'time'], { 'font-scale': 0.85 }],
-          'text-font': ['noto_sans_regular'],
-          'text-size': 12,
-          'text-anchor': 'top',
-          'text-offset': [0, 0.9],
-          'text-optional': true,
-        },
-        paint: {
-          'text-color': resolved === 'dark' ? '#eceff4' : '#1f2735',
-          'text-halo-color': resolved === 'dark' ? '#171a16' : '#ffffff',
-          'text-halo-width': 1.6,
-        },
-      });
-
-      frameCamera(map, 0);
-    });
-
-    // Frames on the vehicle when following, otherwise on the whole journey.
-    function frameCamera(target: MapLibreMap, duration: number) {
-      const position = vehicleRef.current;
-      if (viewRef.current === 'follow' && position) {
-        target.easeTo({ center: position, zoom: 12.6, duration });
-      } else {
-        fitRoute(target, points, duration);
-      }
-      framedRef.current = true;
-    }
+    map.on('style.load', () => draw.current());
+    // Dragging hands the camera back to the rider.
+    map.on('dragstart', () => setView('free'));
+    frame(0);
 
     return () => {
       map.remove();
       mapRef.current = null;
       markerRef.current = null;
+      fixRef.current = null;
     };
     // Rebuilt only when the journey itself changes.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [trip.id]);
+  }, [trip.id, drawable]);
 
-  // Switch between riding with the train and seeing the whole corridor.
   useEffect(() => {
     const map = mapRef.current;
-    if (!map) return;
-    if (view === 'route') {
-      fitRoute(map, points, 600);
-    } else if (vehicle && hasVehicle) {
-      map.easeTo({ center: [vehicle.longitude, vehicle.latitude], zoom: 12.6, duration: 600 });
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [view]);
+    if (!map || styledFor.current === resolved) return;
+    styledFor.current = resolved;
+    map.setStyle(basemapStyle(resolved));
+  }, [resolved]);
 
-  // The camera rides with the train (see the tween below). Dragging the map
-  // hands control back to the rider.
+  // Passed, next and ahead follow the vehicle; the path arrives a moment late.
+  const states = stops.features.map((f) => f.properties.state + f.properties.time).join();
   useEffect(() => {
-    const map = mapRef.current;
-    if (!map) return;
-    const release = (event: { originalEvent?: unknown }) => {
-      if (event.originalEvent && viewRef.current === 'follow') setView('free');
-    };
-    map.on('dragstart', release);
-    return () => {
-      map.off('dragstart', release);
-    };
-  }, [trip.id, points.length]);
+    if (mapRef.current?.getSource('journey')) draw.current();
+  }, [states, path]);
 
-  // Passed / next / ahead colours follow the train as the trip progresses.
   useEffect(() => {
-    const source = mapRef.current?.getSource('journey-stops') as maplibregl.GeoJSONSource | undefined;
-    source?.setData({ type: 'FeatureCollection', features: stopFeatures });
-  }, [stopFeatures]);
+    if (view !== 'free') frame(600);
+  }, [view, frame]);
 
   // ---- vehicle -----------------------------------------------------------
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !vehicle || !hasVehicle) return;
-
-    const target: [number, number] = [vehicle.longitude, vehicle.latitude];
+    if (!map || !hasVehicle) return;
+    const next = { fixAt: Date.parse(updatedAt ?? '') || Date.now(), lat: lat!, lon: lon! };
+    const previous = fixRef.current;
+    fixRef.current = next;
 
     if (!markerRef.current) {
-      // First fix arrived after the map loaded — frame it now.
-      if (view === 'follow') {
-        map.easeTo({ center: target, zoom: 12.6, duration: framedRef.current ? 700 : 0 });
-        framedRef.current = true;
-      }
       const el = document.createElement('div');
+      el.className = 'live-dot';
       el.style.cssText =
-        'width:22px;height:22px;border-radius:999px;background:var(--accent);border:3px solid var(--bg-elevated);box-shadow:0 2px 8px rgb(0 0 0 /.35);animation:pulse-ring 2.4s ease-out infinite';
-      el.setAttribute('aria-label', 'Live vehicle position');
+        'width:22px;height:22px;border-radius:999px;background:var(--accent);border:3px solid #fff;box-shadow:0 2px 8px rgb(0 0 0 /.35);--pulse:var(--accent)';
+      el.setAttribute('role', 'img');
       markerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
-        .setLngLat(target)
+        .setLngLat([next.lon, next.lat])
         .addTo(map);
+      frame(0);
       return;
     }
 
-    // Glide to the new position instead of teleporting between polls.
+    // The same rule the live map follows: ease onto the reported position and
+    // stand on it, and never glide across a gap no vehicle could have driven.
     const marker = markerRef.current;
     const from = marker.getLngLat();
+    const { teleported, durationMs } = previous
+      ? markerMotion(previous, next)
+      : { teleported: true, durationMs: 1 };
+    const place = (at: Point) => {
+      marker.setLngLat(at);
+      if (viewRef.current === 'follow') map.jumpTo({ center: at });
+    };
+    if (teleported || reducedMotion()) {
+      place([next.lon, next.lat]);
+      return;
+    }
     const start = performance.now();
-    // Spread the move over the whole gap to the next poll and keep it linear:
-    // a short ease-out makes the train jump, then look parked until the next fix.
-    const duration = 20_000;
-
-    if (tweenRef.current) cancelAnimationFrame(tweenRef.current);
+    let raf = 0;
     const step = (now: number) => {
-      const t = Math.min(1, (now - start) / duration);
-      const position: [number, number] = [
-        from.lng + (target[0] - from.lng) * t,
-        from.lat + (target[1] - from.lat) * t,
-      ];
-      marker.setLngLat(position);
-      // Riding along: the map slides past the named stops as the train moves.
-      if (viewRef.current === 'follow') map.jumpTo({ center: position });
-      if (t < 1) tweenRef.current = requestAnimationFrame(step);
+      const t = Math.min(1, Math.max(0, (now - start) / durationMs));
+      const eased = 1 - (1 - t) ** 3;
+      place([from.lng + (next.lon - from.lng) * eased, from.lat + (next.lat - from.lat) * eased]);
+      if (t < 1) raf = requestAnimationFrame(step);
     };
-    tweenRef.current = requestAnimationFrame(step);
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [lat, lon, updatedAt, hasVehicle, frame]);
 
-    return () => {
-      if (tweenRef.current) cancelAnimationFrame(tweenRef.current);
-    };
-  }, [vehicle?.latitude, vehicle?.longitude, hasVehicle, vehicle]);
-
+  const stale = hasVehicle && isStaleFix(updatedAt);
   useEffect(() => {
-    const map = mapRef.current;
-    if (map) map.setStyle(basemapStyle(resolved));
-  }, [resolved]);
+    const el = markerRef.current?.getElement();
+    if (!el) return;
+    el.style.opacity = stale ? '0.55' : '1';
+    el.setAttribute('aria-label', stale ? `Where the ${word} last reported` : `Live ${word} position`);
+  }, [stale, word, lat, lon]);
 
-  if (points.length < 2) return null;
+  if (!drawable) return null;
 
   return (
     <div
-      className="relative h-[180px] w-full overflow-hidden rounded-2xl border hairline"
+      className="relative h-[220px] w-full overflow-hidden rounded-3xl border hairline"
       style={{ background: basemapBackground(resolved) }}
     >
       <div ref={containerRef} className="size-full" />
@@ -255,25 +286,15 @@ export function TripMap({ trip }: { trip: TripDetail }) {
         <button
           type="button"
           onClick={() => setView((v) => (v === 'follow' ? 'route' : 'follow'))}
-          className="absolute top-2 right-2 rounded-full px-3 py-1.5 text-mini font-semibold surface"
+          className="absolute top-2 right-2 min-h-10 rounded-full px-4 text-small font-semibold surface"
         >
-          {view === 'follow' ? 'Whole route' : 'Follow train'}
+          {view === 'follow' ? 'Whole route' : `Follow ${word}`}
         </button>
-      ) : null}
-      {!hasVehicle ? (
-        <p className="absolute inset-x-2 bottom-2 rounded-lg px-2 py-1.5 text-center text-mini surface">
-          No live position for this trip — the route is shown from the schedule.
+      ) : (
+        <p className="absolute inset-x-2 bottom-2 rounded-xl px-3 py-2 text-center text-tiny surface">
+          No live position yet. The route and times are from the timetable.
         </p>
-      ) : null}
+      )}
     </div>
   );
-}
-
-function fitRoute(map: MapLibreMap, points: Array<[number, number]>, duration: number) {
-  if (points.length < 2) return;
-  const bounds = points.reduce(
-    (acc, p) => acc.extend(p),
-    new maplibregl.LngLatBounds(points[0], points[0]),
-  );
-  map.fitBounds(bounds, { padding: 36, duration });
 }

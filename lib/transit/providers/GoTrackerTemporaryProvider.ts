@@ -1,4 +1,3 @@
-import { distanceKm, distanceToSegmentKm } from '../geo';
 import 'server-only';
 
 import { cached, peek, upstreamStats } from '../cache';
@@ -26,8 +25,11 @@ import {
   getStop,
   getStops,
   nextDateKey,
+  type RawScheduleTrip,
   type ScheduledStopTime,
 } from '../gtfs';
+import { newestFixes } from '../newest';
+import { placeOnTrip, type PlacementMemory } from '../placement';
 import { getPlatformsByTrip } from '../platformSource';
 import { getLiveBoard } from '../sources/goTrackerBoards';
 import { getLiveBuses } from '../sources/metrolinxBuses';
@@ -46,8 +48,33 @@ import type {
   VehicleType,
 } from '../types';
 
-/** A bus within this distance of a stop, with its engine stopped, is at it. */
-const AT_STOP_KM = 0.25;
+/** The stops either side of a vehicle, by id and by position in its trip. */
+type VehicleStops = Pick<
+  LiveVehicle,
+  'atStopId' | 'atStopIndex' | 'nextStopId' | 'nextStopIndex' | 'nextStopName'
+>;
+
+/** The latest report from each vehicle; see newestFixes. */
+const latestFixes = new Map<string, LiveVehicle>();
+
+/**
+ * Where each trip was last placed, so the next fix is read as a continuation.
+ *
+ * Held in the instance and nowhere else. A cold start loses it, and placeOnTrip
+ * is built to do without: the memory turns a good answer into a certain one, it
+ * is not what makes the answer right.
+ */
+const placements = new Map<string, { memory: PlacementMemory; at: number }>();
+const FORGET_AFTER_MS = 3 * 60 * 60_000;
+
+function remember(tripId: string, memory: PlacementMemory) {
+  const now = Date.now();
+  placements.set(tripId, { memory, at: now });
+  if (placements.size <= 600) return;
+  for (const [id, entry] of placements) {
+    if (now - entry.at > FORGET_AFTER_MS) placements.delete(id);
+  }
+}
 
 const LIVE_KEY = 'gotracker:vehicles';
 
@@ -133,7 +160,7 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
     } catch {
       // A bus outage must not take the trains down with it.
     }
-    return out;
+    return newestFixes(latestFixes, out, Date.now());
   }
 
   /** Official bus positions, joined to the timetable by trip number. */
@@ -147,19 +174,24 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
       const route = scheduled ? await getRoute(scheduled.trip.r) : null;
       const origin = bus.originStopCode ? await getStop(bus.originStopCode) : null;
 
+      const delaySeconds = bus.delaySeconds;
       // Where the bus is, from where it says it is. The feed's own stop fields
       // cannot answer this: measured against 54 live buses, AtStationCode was
       // the stop *one ahead* in every single case it was populated, and
       // NextStopCode ran a stop ahead about two thirds of the time. Believing
       // them puts the rider at the next stop the moment they reach this one,
       // and snaps them back when the bus pulls away.
+      // PrevStopCode is the one that can be used, as a floor: it lags by a stop
+      // or two, so it says where the bus has definitely been, never where it is.
       const placed = scheduled
-        ? await this.locateOnTrip(scheduled.trip.s, bus.latitude, bus.longitude, bus.isMoving, bus.prevStopCode)
+        ? await this.placeVehicle(scheduled, {
+            lat: bus.latitude,
+            lon: bus.longitude,
+            isMoving: bus.isMoving,
+            delaySeconds: delaySeconds ?? 0,
+            floorStopId: bus.prevStopCode,
+          })
         : null;
-      const [next, at] = await Promise.all([
-        placed?.nextStopId ? getStop(placed.nextStopId) : null,
-        placed?.atStopId ? getStop(placed.atStopId) : null,
-      ]);
 
       out.push({
         id: `bus-${bus.tripNumber}`,
@@ -174,11 +206,9 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
         destination: bus.headsign,
         latitude: bus.latitude ?? Number.NaN,
         longitude: bus.longitude ?? Number.NaN,
-        delaySeconds: bus.delaySeconds,
+        delaySeconds,
         isMoving: bus.isMoving,
-        nextStopId: next?.id,
-        nextStopName: next?.name,
-        atStopId: at?.id,
+        ...placed,
         updatedAt: bus.updatedAt
           ? parseUpstreamTimestamp(bus.updatedAt).toISOString()
           : new Date().toISOString(),
@@ -204,8 +234,15 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
     const rawDelay = toNumber(row.DelaySeconds);
     const delaySeconds = rawDelay != null ? Math.max(0, rawDelay) : undefined;
 
-    const next = scheduled
-      ? await this.projectNextStop(scheduled, delaySeconds ?? 0, row.InStationId, lat, lon)
+    const placed = scheduled
+      ? await this.placeVehicle(scheduled, {
+          lat,
+          lon,
+          isMoving: toBool(row.IsMoving),
+          delaySeconds: delaySeconds ?? 0,
+          inStationId: row.InStationId?.trim() || undefined,
+          clockFallback: true,
+        })
       : null;
 
     return {
@@ -224,9 +261,8 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
       delaySeconds,
       isMoving: toBool(row.IsMoving),
       express: toBool(row.Express),
-      nextStopId: next?.stopId,
-      nextStopName: next?.stopName,
       atStopId: row.InStationId?.trim() || undefined,
+      ...placed,
       detail: row.Detail?.trim() || undefined,
       delayReason: row.DelayMemo?.trim() || undefined,
       vehicleLabel: row.EquipmentCode?.trim() || undefined,
@@ -235,114 +271,73 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
   }
 
   /**
-   * Next stop is derived from the trip's own schedule shifted by the reported
-   * delay, floored at the station the upstream says the vehicle is currently
-   * at. Nothing is invented: if there is no matching scheduled trip we return
-   * no next stop at all.
-   */
-  /**
-   * Place a bus on its own schedule from its GPS fix.
+   * Which stop a vehicle is at, and which it reaches next, on its own trip.
    *
-   * Standing within `AT_STOP_KM` of a stop and not in motion means it is at
-   * that stop; anything else means it is running the leg whose line it is
-   * closest to, and the far end of that leg is what comes next. `prevStopCode`
-   * is used only as a floor — it lags by a stop or two, so it can say where the
-   * bus has definitely been, never where it is.
+   * The position decides, through placeOnTrip. The clock is only consulted
+   * where the caller asks for it and the position settles nothing: a train
+   * whose fix is missing is still on rails and still running its timetable,
+   * whereas a bus kilometres off its line may not be on this trip at all, and
+   * naming a next stop for it would be a guess.
    */
-  private async locateOnTrip(
-    stops: Array<[string, number | null, number | null]>,
-    lat?: number,
-    lon?: number,
-    isMoving?: boolean,
-    prevStopCode?: string,
-  ): Promise<{ atStopId?: string; nextStopId?: string } | null> {
-    if (lat == null || lon == null || !Number.isFinite(lat) || !Number.isFinite(lon)) return null;
-
-    const located = await Promise.all(stops.map(([id]) => getStop(id)));
-    // Never report a stop the bus has already been seen to leave: that is the
-    // backwards jump the rider notices most.
-    const floor = prevStopCode ? located.findIndex((stop) => stop?.id === prevStopCode) : -1;
-    const from = Math.max(floor, 0);
-
-    if (isMoving !== true) {
-      let bestStop = -1;
-      let bestKm = Infinity;
-      for (let i = from; i < located.length; i++) {
-        const stop = located[i];
-        if (!stop) continue;
-        const km = distanceKm(lat, lon, stop.lat, stop.lon);
-        if (km < bestKm) {
-          bestKm = km;
-          bestStop = i;
-        }
-      }
-      if (bestStop >= 0 && bestKm <= AT_STOP_KM) {
-        return { atStopId: located[bestStop]!.id, nextStopId: located[bestStop + 1]?.id };
-      }
-    }
-
-    let bestLeg = -1;
-    let bestKm = Infinity;
-    for (let i = from; i < located.length - 1; i++) {
-      const a = located[i];
-      const b = located[i + 1];
-      if (!a || !b) continue;
-      const km = distanceToSegmentKm(lat, lon, a, b);
-      if (km < bestKm) {
-        bestKm = km;
-        bestLeg = i;
-      }
-    }
-    // Off its line by more than a few km: a stale or bogus fix, so say nothing
-    // rather than guess.
-    if (bestLeg < 0 || bestKm > 3) return null;
-    return { nextStopId: located[bestLeg + 1]?.id };
-  }
-
-  private async projectNextStop(
-    scheduled: { trip: { s: Array<[string, number | null, number | null]> }; dateKey: string },
-    delaySeconds: number,
-    inStationId?: string,
-    lat?: number,
-    lon?: number,
-  ): Promise<{ stopId: string; stopName: string } | null> {
+  private async placeVehicle(
+    scheduled: { trip: RawScheduleTrip; dateKey: string },
+    fix: {
+      lat?: number;
+      lon?: number;
+      isMoving?: boolean;
+      delaySeconds: number;
+      floorStopId?: string;
+      inStationId?: string;
+      clockFallback?: boolean;
+    },
+  ): Promise<VehicleStops | null> {
+    const { trip, dateKey } = scheduled;
     const now = Date.now();
-    const stops = scheduled.trip.s;
-    const atIndex = inStationId ? stops.findIndex(([id]) => id === inStationId) : -1;
+    const located = await Promise.all(trip.s.map(([id]) => getStop(id)));
+    const at = (seconds: number | null) =>
+      seconds == null
+        ? undefined
+        : zonedToInstant(dateKey, seconds).getTime() + fix.delaySeconds * 1000;
+    const times = trip.s.map(([, arr, dep]) => ({ arrive: at(arr ?? dep), depart: at(dep ?? arr) }));
+    const describe = (atIndex?: number, nextIndex?: number): VehicleStops => ({
+      atStopId: atIndex != null ? trip.s[atIndex]?.[0] : undefined,
+      atStopIndex: atIndex,
+      nextStopId: nextIndex != null ? trip.s[nextIndex]?.[0] : undefined,
+      nextStopIndex: nextIndex,
+      nextStopName:
+        nextIndex != null ? (located[nextIndex]?.name ?? trip.s[nextIndex]?.[0]) : undefined,
+    });
 
-    // Between stations the timetable is the wrong witness: an early or late
-    // train is nowhere near where the schedule says. Use where it actually is,
-    // and take the stop at the far end of the nearest leg of its route.
-    if (atIndex < 0 && lat != null && lon != null && Number.isFinite(lat) && Number.isFinite(lon)) {
-      const located = await Promise.all(stops.map(([id]) => getStop(id)));
-      let bestLeg = -1;
-      let bestKm = Infinity;
-      for (let i = 0; i < located.length - 1; i++) {
-        const a = located[i];
-        const b = located[i + 1];
-        if (!a || !b) continue;
-        const km = distanceToSegmentKm(lat, lon, a, b);
-        if (km < bestKm) {
-          bestKm = km;
-          bestLeg = i;
-        }
+    // The rail feed names the station a train is in, which beats any fix.
+    const inStation = fix.inStationId ? trip.s.findIndex(([id]) => id === fix.inStationId) : -1;
+    if (inStation >= 0) {
+      if (fix.lat != null && fix.lon != null) {
+        remember(trip.i, { leg: Math.min(inStation, trip.s.length - 2), lat: fix.lat, lon: fix.lon });
       }
-      // Within a few km of its line: trust the position over the clock.
-      const target = bestLeg >= 0 && bestKm < 3 ? located[bestLeg + 1] : null;
-      if (target) return { stopId: target.id, stopName: target.name };
+      return describe(inStation, inStation + 1 < trip.s.length ? inStation + 1 : undefined);
     }
 
-    for (let i = Math.max(atIndex + 1, 0); i < stops.length; i++) {
-      const [stopId, arr, dep] = stops[i];
-      const seconds = arr ?? dep;
-      if (seconds == null) continue;
-      const eta = zonedToInstant(scheduled.dateKey, seconds).getTime() + delaySeconds * 1000;
-      if (eta >= now || atIndex >= 0) {
-        const stop = await getStop(stopId);
-        return { stopId, stopName: stop?.name ?? stopId };
+    const floor = fix.floorStopId ? trip.s.findIndex(([id]) => id === fix.floorStopId) : -1;
+    if (fix.lat != null && fix.lon != null) {
+      const placed = placeOnTrip({
+        stops: located,
+        times,
+        lat: fix.lat,
+        lon: fix.lon,
+        isMoving: fix.isMoving,
+        floor: floor >= 0 ? floor : undefined,
+        memory: placements.get(trip.i)?.memory,
+        now,
+      });
+      if (placed) {
+        remember(trip.i, { leg: placed.leg, lat: fix.lat, lon: fix.lon });
+        return describe(placed.atIndex, placed.nextIndex);
       }
     }
-    return null;
+
+    if (!fix.clockFallback) return null;
+    const due = times.findIndex((t) => t.arrive != null && t.arrive >= now);
+    return due >= 0 ? describe(undefined, due) : null;
   }
 
   async getLiveVehicles(): Promise<LiveVehicle[]> {
@@ -582,7 +577,9 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
     const { trip, dateKey } = found;
 
     const route = await getRoute(trip.r);
-    const live = (await this.safeLiveVehicles()).find((v) => v.tripNumber === trip.n) ?? null;
+    // By trip id, not number: GO reuses numbers every day, and tomorrow's 1702
+    // must not be drawn wherever today's happens to be.
+    const live = (await this.safeLiveVehicles()).find((v) => v.tripId === trip.i) ?? null;
 
     // Only a board that still lists this trip knows whether it runs express,
     // and a board drops a trip once it has gone — so try a few stops along the
@@ -604,8 +601,7 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
     const now = Date.now();
 
     const stops: TripStopTime[] = [];
-    let currentMarked = false;
-    for (const [stopId, arr, dep] of trip.s) {
+    for (const [index, [stopId, arr, dep]] of trip.s.entries()) {
       const stop = await getStop(stopId);
       const depSeconds = dep ?? arr;
       const arrSeconds = arr ?? dep;
@@ -620,15 +616,12 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
       // passed stops behind it, the stop it is standing at, the one it is
       // heading for. Without one it can only say what the clock says.
       let status: TripStopTime['status'] = 'upcoming';
-      if (live?.nextStopId) {
-        const standingHere = !!live.atStopId && live.atStopId === stopId && live.isMoving === false;
-        if (standingHere) {
-          status = 'current';
-          currentMarked = true;
-        } else if (stopId === live.nextStopId) {
-          status = 'next';
-          currentMarked = true;
-        } else status = currentMarked ? 'upcoming' : 'departed';
+      const standing = live?.isMoving === false ? live.atStopIndex : undefined;
+      if (live && (live.nextStopIndex != null || standing != null)) {
+        const ahead = live.nextStopIndex ?? trip.s.length;
+        if (index === standing) status = 'current';
+        else if (index === ahead) status = 'next';
+        else status = index < ahead ? 'departed' : 'upcoming';
       } else if (estimated && estimated.getTime() < now) {
         status = 'departed';
       }
@@ -734,23 +727,28 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
 
     const byRoute = new Map<string, LiveVehicle[]>();
     for (const v of delayed) {
-      const key = v.routeName ?? v.serviceName ?? 'GO network';
+      // By line, not by name: the Milton train and the Milton bus are two
+      // different things to be late, and four such pairs share a name.
+      const key = v.routeId ?? v.routeName ?? v.serviceName ?? 'GO network';
       const list = byRoute.get(key);
       if (list) list.push(v);
       else byRoute.set(key, [v]);
     }
 
     const alerts: TransitAlert[] = [];
-    for (const [routeName, list] of byRoute) {
+    const worstOf = new Map<string, number>();
+    for (const [key, list] of byRoute) {
+      const routeName = list[0].routeName ?? list[0].serviceName ?? 'GO network';
       const worst = Math.max(...list.map((v) => v.delaySeconds ?? 0));
+      worstOf.set(`delay:${key}`, worst);
       const reasons = [...new Set(list.map((v) => v.delayReason).filter(Boolean))] as string[];
       alerts.push({
-        id: `delay:${routeName}`,
+        id: `delay:${key}`,
         severity: worst >= 900 ? 'severe' : 'warning',
         title: routeName,
         body:
           `${list.length} ${list.length === 1 ? 'service is' : 'services are'} running late` +
-          ` (worst ${Math.round(worst / 60)} min).` +
+          ` (worst ${Math.trunc(worst / 60)} min).` +
           (reasons.length ? ` Reported: ${reasons.join('; ')}.` : ''),
         scope: { kind: 'route', id: list[0].routeId, name: routeName },
         vehicleType: list[0].vehicleType,
@@ -758,7 +756,7 @@ export class GoTrackerTemporaryProvider implements TransitDataProvider {
       });
     }
 
-    alerts.sort((a, b) => (a.severity === b.severity ? 0 : a.severity === 'severe' ? -1 : 1));
+    alerts.sort((a, b) => (worstOf.get(b.id) ?? 0) - (worstOf.get(a.id) ?? 0));
     return alerts;
   }
 

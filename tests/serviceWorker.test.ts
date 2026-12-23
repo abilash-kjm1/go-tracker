@@ -182,7 +182,9 @@ describe('service worker: offline', () => {
       network: (url, request) => {
         // A precache seeded from the HTTP cache can hand back the documents of
         // the build being replaced, which is the problem all over again.
-        expect(request.cache, url).toBe('reload');
+        // Hashed assets are exempt: their name changes whenever they do.
+        const hashed = url.includes('/_next/static/');
+        if (!hashed && request.cache !== 'reload') return undefined;
         return ONE.serve(url);
       },
     });
@@ -190,8 +192,20 @@ describe('service worker: offline', () => {
 
     const shell = await worker.caches.open(worker.shellCacheName);
     expect(shell.urls().sort()).toEqual(
-      ['/', '/favorites', '/icons/icon.svg', '/map', '/offline', '/stations'].sort(),
+      ['/', '/favorites', '/icons/icon.svg', '/map', '/offline', '/stations', ONE.chunk].sort(),
     );
+  });
+
+  // The offline page is one nobody opens before they need it, so waiting for a
+  // visit to store its scripts left it unable to draw.
+  it('stores the scripts of pages that were never opened', async () => {
+    const online = loadServiceWorker({ build: ONE.id, network: ONE.serve });
+    await online.install();
+    await online.activate();
+
+    const grounded = loadServiceWorker({ build: ONE.id, network: offline, caches: online.caches });
+    const { response } = await grounded.request(ONE.chunk);
+    expect(await response!.text()).toContain(ONE.id);
   });
 
   it('survives a shell URL that is missing at install time', async () => {

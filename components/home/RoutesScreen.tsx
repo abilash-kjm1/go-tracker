@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { ModeIcon, RouteBadge, Segmented, StarButton } from '@/components/ui/primitives';
 import { useFavorites } from '@/lib/client/favorites';
-import { useTransit } from '@/lib/client/useTransit';
+import { useLiveVehicles } from '@/lib/client/useLiveVehicles';
 import type { LiveVehicle, TransitRoute, VehicleType } from '@/lib/transit/types';
 
 type ModeFilter = 'all' | VehicleType;
@@ -12,7 +12,7 @@ type ModeFilter = 'all' | VehicleType;
 export function RoutesScreen({ routes }: { routes: TransitRoute[] }) {
   const [mode, setMode] = useState<ModeFilter>('all');
   const { isFavorite, toggle } = useFavorites();
-  const { data: vehicles } = useTransit<LiveVehicle[]>('/api/transit/vehicles/live', {
+  const { data: vehicles } = useLiveVehicles('/api/transit/vehicles/live', {
     intervalMs: 30_000,
   });
 
@@ -28,6 +28,8 @@ export function RoutesScreen({ routes }: { routes: TransitRoute[] }) {
   const filtered = routes
     .filter((r) => mode === 'all' || r.type === mode)
     .sort((a, b) => {
+      // Seven train lines ahead of thirty-seven bus routes, then the busiest.
+      if (a.type !== b.type) return a.type === 'train' ? -1 : 1;
       const live = (liveByRoute.get(b.id) ?? 0) - (liveByRoute.get(a.id) ?? 0);
       return live !== 0 ? live : a.name.localeCompare(b.name);
     });

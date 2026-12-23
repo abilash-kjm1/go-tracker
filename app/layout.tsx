@@ -1,8 +1,23 @@
 import type { Metadata, Viewport } from 'next';
+import { Barlow, Barlow_Semi_Condensed } from 'next/font/google';
 import './globals.css';
 import { AppShell } from '@/components/navigation/AppShell';
 import { ServiceWorker } from '@/components/ui/ServiceWorker';
 import { THEME_BOOTSTRAP } from '@/lib/client/theme';
+
+// Self-hosted by Next at build time: no request to Google, and no layout shift.
+const sans = Barlow({
+  subsets: ['latin', 'latin-ext'],
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-barlow',
+  display: 'swap',
+});
+const display = Barlow_Semi_Condensed({
+  subsets: ['latin', 'latin-ext'],
+  weight: ['500', '600', '700'],
+  variable: '--font-barlow-condensed',
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: { default: 'GO Tracker', template: '%s · GO Tracker' },
@@ -12,16 +27,16 @@ export const metadata: Metadata = {
   applicationName: 'GO Tracker',
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'GO Tracker' },
   icons: {
-    icon: [{ url: '/icons/icon.svg', type: 'image/svg+xml' }],
-    apple: [{ url: '/icons/apple-touch-icon.png' }],
+    icon: [{ url: '/icons/icon.svg?v=2', type: 'image/svg+xml' }],
+    apple: [{ url: '/icons/apple-touch-icon.png?v=2' }],
   },
   formatDetection: { telephone: false },
 };
 
 export const viewport: Viewport = {
   themeColor: [
-    { media: '(prefers-color-scheme: light)', color: '#f7f8f0' },
-    { media: '(prefers-color-scheme: dark)', color: '#171a16' },
+    { media: '(prefers-color-scheme: light)', color: '#eef2f6' },
+    { media: '(prefers-color-scheme: dark)', color: '#0a121c' },
   ],
   width: 'device-width',
   initialScale: 1,
@@ -31,7 +46,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" suppressHydrationWarning>
+    <html lang="en" className={`${sans.variable} ${display.variable}`} suppressHydrationWarning>
       <head>
         {/* Applied before first paint so dark mode never flashes white. */}
         <script dangerouslySetInnerHTML={{ __html: THEME_BOOTSTRAP }} />

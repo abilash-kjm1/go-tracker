@@ -89,7 +89,8 @@ export async function getLiveBuses(): Promise<RawBus[]> {
     // The feed is served with a UTF-8 BOM, which JSON.parse rejects.
     const text = (await response.text()).replace(/^﻿/, '');
     const parsed = payloadSchema.safeParse(JSON.parse(text));
-    if (!parsed.success) return [];
+    // Unreadable is not the same as no buses: throwing keeps the last good list.
+    if (!parsed.success) throw new Error('Metrolinx sent buses in an unexpected shape');
 
     return (parsed.data.Trips?.Trip ?? []).flatMap((trip): RawBus[] => {
       if (!trip.TripNumber || trip.Latitude == null || trip.Longitude == null) return [];

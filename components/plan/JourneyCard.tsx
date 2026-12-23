@@ -4,7 +4,7 @@ import clsx from 'clsx';
 import Link from 'next/link';
 import { DepartureCard } from '@/components/departures/DepartureCard';
 import { ExpressBadge, ModeIcon, RouteBadge, badgeColors } from '@/components/ui/primitives';
-import { formatClockParts, formatCountdown } from '@/lib/transit/time';
+import { dayLabel, formatClockParts, formatCountdown } from '@/lib/transit/time';
 import { useTicker } from '@/lib/client/useTransit';
 import type { DirectionTone } from '@/components/departures/directions';
 import type { Journey } from '@/lib/transit/types';
@@ -33,15 +33,15 @@ export function JourneyCard({ journey, tone }: { journey: Journey; tone?: Direct
         <div className="min-w-0">
           <p className="tabular flex items-baseline gap-1.5 text-[21px] leading-none font-semibold tracking-tight">
             {depart.time}
-            <span className="text-micro font-semibold text-faint uppercase">
+            <span className="text-tiny font-medium text-faint">
               {depart.suffix.replace(/\./g, '')}
             </span>
             <span className="px-1 text-faint" aria-hidden>
               →
             </span>
             {arrive.time}
-            <span className="text-micro font-semibold text-faint uppercase">
-              {arrive.suffix.replace(/\./g, '')}
+            <span className="text-tiny font-medium text-faint">
+              {arrive.suffix.replace(/\./g, '')} {dayLabel(journey.departureTime, now)}
             </span>
           </p>
           {/* Two journeys often leave on the same train and differ only in the
@@ -74,7 +74,7 @@ export function JourneyCard({ journey, tone }: { journey: Journey; tone?: Direct
 
         <span
           className={clsx(
-            'shrink-0 rounded-full px-2 py-1 text-micro font-bold tracking-wide uppercase',
+            'shrink-0 rounded-full px-2 py-1 text-tiny font-medium',
             tight ? 'bg-warn-500/14 text-warn-500' : 'bg-[var(--bg-sunken)] text-[var(--fg-muted)]',
           )}
         >
@@ -98,7 +98,7 @@ export function JourneyCard({ journey, tone }: { journey: Journey; tone?: Direct
                   style={
                     leg.express
                       ? { background: 'var(--express)', color: '#ffffff' }
-                      : badgeColors(leg.routeColor ?? '#adc178')
+                      : badgeColors(leg.routeColor ?? '#0b4fd6')
                   }
                 />
                 <div className="min-w-0 flex-1">

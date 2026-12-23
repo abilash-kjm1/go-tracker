@@ -241,7 +241,7 @@ function Board({
 }
 
 function Row({ departure, now }: { departure: Departure; now: number }) {
-  const delayMin = departure.delaySeconds != null ? Math.round(departure.delaySeconds / 60) : 0;
+  const delayMin = departure.delaySeconds != null ? Math.trunc(departure.delaySeconds / 60) : 0;
   const late = !departure.cancelled && delayMin >= 1;
   const when = departure.estimatedTime ?? departure.scheduledTime;
   const href = departure.tripId

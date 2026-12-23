@@ -40,7 +40,16 @@ const API_CACHE = 'gt-api-v1';
 
 const KEEP = [SHELL_CACHE, API_CACHE];
 
-const SHELL_URLS = ['/', '/map', '/stations', '/favorites', '/offline', '/icons/icon.svg'];
+const SHELL_URLS = [
+  '/',
+  '/map',
+  '/stations',
+  '/plan',
+  '/my-trip',
+  '/favorites',
+  '/offline',
+  '/icons/icon.svg',
+];
 const OFFLINE_URL = '/offline';
 
 self.addEventListener('install', (event) => {
@@ -56,12 +65,40 @@ async function precache() {
    * cost us the whole offline shell either, so they are settled one at a time
    * rather than through addAll, which is all-or-nothing.
    */
+  const assets = new Set();
   await Promise.allSettled(
     SHELL_URLS.map(async (url) => {
       const response = await fetch(new Request(url, { cache: 'reload' }));
+      if (!response.ok) return;
+      const copy = response.clone();
+      await cache.put(url, response);
+      for (const asset of assetsIn(await copy.text())) assets.add(asset);
+    }),
+  );
+
+  /*
+   * And the scripts, styles and fonts those documents name. Without them a page
+   * that had never been opened came out of the cache offline and fell straight
+   * over on its first missing chunk — the offline page included, which nobody
+   * ever visits before they need it.
+   *
+   * These come from the HTTP cache when it has them, since a hashed file cannot
+   * be out of date, so the page that is open now is not downloaded twice.
+   */
+  await Promise.allSettled(
+    [...assets].map(async (url) => {
+      if (await cache.match(url)) return;
+      const response = await fetch(url);
       if (response.ok) await cache.put(url, response);
     }),
   );
+}
+
+/* Every build asset a document mentions, in a tag or in the data Next inlines. */
+function assetsIn(html) {
+  const found = html.match(/\/_next\/static\/[\w./%()[\]@~-]+\.(?:js|css|woff2)/g) ?? [];
+  const inlined = html.match(/static\/(?:chunks|css|media)\/[\w./%()[\]@~-]+\.(?:js|css|woff2)/g) ?? [];
+  return new Set([...found, ...inlined.map((path) => `/_next/${path}`)]);
 }
 
 self.addEventListener('activate', (event) => {
@@ -200,8 +237,8 @@ self.addEventListener('push', (event) => {
       body: data.body || '',
       tag: data.tag || 'gotracker',
       renotify: true,
-      icon: '/icons/icon-192.png',
-      badge: '/icons/icon-192.png',
+      icon: '/icons/icon-192.png?v=2',
+      badge: '/icons/icon-192.png?v=2',
       vibrate: [220, 120, 220],
       data: { url: data.url || '/' },
     }),

@@ -39,27 +39,27 @@ interface Palette {
 }
 
 const MIDNIGHT: Palette = {
-  ground: '#0E1116',
-  water: '#0A1922',
-  park: '#111A12',
-  roadMinor: '#171C23',
-  roadMid: '#1B212A',
-  roadMajor: '#232B36',
-  label: '#7B8695',
-  labelHalo: '#0E1116',
-  boundary: '#262E39',
+  ground: '#0B1420',
+  water: '#07203A',
+  park: '#0F1E22',
+  roadMinor: '#152130',
+  roadMid: '#1A2839',
+  roadMajor: '#25364B',
+  label: '#8FA0B4',
+  labelHalo: '#0B1420',
+  boundary: '#2A3B50',
 };
 
 const PAPER: Palette = {
-  ground: '#F2EFE9',
-  water: '#D9E6EA',
-  park: '#E3EADC',
-  roadMinor: '#FAF8F4',
-  roadMid: '#FBFAF7',
+  ground: '#EDF1F5',
+  water: '#C6DBEC',
+  park: '#DBE9DC',
+  roadMinor: '#F8FAFC',
+  roadMid: '#FBFCFE',
   roadMajor: '#FFFFFF',
-  label: '#6B675F',
-  labelHalo: '#F7F5F1',
-  boundary: '#E2DED5',
+  label: '#5A6A7E',
+  labelHalo: '#F4F7FA',
+  boundary: '#CFD8E2',
 };
 
 /** A road's width in pixels across the zoom range it is drawn at. */

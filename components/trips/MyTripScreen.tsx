@@ -1,7 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { Roll } from '@/components/ui/Roll';
 import { JourneyLine } from './JourneyLine';
 import { EmptyState, Skeleton } from '@/components/ui/primitives';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
@@ -9,9 +10,10 @@ import { useActiveTrip, useWakeLock } from '@/lib/client/activeTrip';
 import { fixAgeMs, isStaleFix } from '@/lib/transit/liveness';
 import { formatAge } from '@/lib/transit/time';
 import { useStopAlertWatcher, useStopAlerts } from '@/lib/client/stopAlerts';
-import { useTicker, useTransit } from '@/lib/client/useTransit';
+import { legSpan, stopsToGo } from '@/lib/client/tripProgress';
+import { useCurrentLeg } from '@/lib/client/useCurrentLeg';
+import { useTicker } from '@/lib/client/useTransit';
 import { formatClock } from '@/lib/transit/time';
-import type { TripDetail } from '@/lib/transit/types';
 
 const tidy = (name: string) => name.replace(/\s+GO(\s+Bus)?$/i, '');
 
@@ -62,33 +64,10 @@ export function MyTripScreen() {
     dragged forward again while you read is worse than not moving at all.
   */
   const legs = trip?.legs ?? [];
-  const [legIndex, setLegIndex] = useState(0);
-  const [steered, setSteered] = useState(false);
-  const leg = legs[Math.min(legIndex, Math.max(0, legs.length - 1))];
-
-  const { data: detail, meta, freshness, loading } = useTransit<TripDetail>(
-    leg ? `/api/transit/trips/${encodeURIComponent(leg.tripId)}` : null,
-    { intervalMs: 20_000, enabled: Boolean(leg) },
-  );
+  const { leg, legIndex, steer, data: detail, meta, freshness, loading } = useCurrentLeg(trip);
 
   const stopAlerts = useStopAlerts(leg?.tripId);
   useStopAlertWatcher(detail ?? null, stopAlerts.alerts, stopAlerts.markFired);
-
-  // Done with this leg once the vehicle has actually left the stop the rider
-  // gets off at — `departed`, not `current`, so the screen does not move on
-  // while they are still standing up.
-  const alightStatus = detail?.stops.find((st) => st.stopId === leg?.alightStopId)?.status;
-  useEffect(() => {
-    if (steered || alightStatus !== 'departed') return;
-    setLegIndex((i) => Math.min(i + 1, legs.length - 1));
-  }, [steered, alightStatus, legs.length]);
-
-  // A new journey starts at its first leg, however the last one ended.
-  const tripId = trip?.id;
-  useEffect(() => {
-    setLegIndex(0);
-    setSteered(false);
-  }, [tripId]);
 
   if (ready && !trip) {
     return (
@@ -120,14 +99,13 @@ export function MyTripScreen() {
   }
 
   const stops = detail?.stops ?? [];
-  const alightIndex = stops.findIndex((s) => s.stopId === leg.alightStopId);
-  const nextIndex = stops.findIndex((s) => s.status === 'next' || s.status === 'current');
-  const stopsLeft = alightIndex >= 0 && nextIndex >= 0 ? Math.max(0, alightIndex - nextIndex + 1) : null;
+  const { board: boardIndex, alight: alightIndex } = legSpan(stops, leg);
+  const stopsLeft = stopsToGo(stops, alightIndex);
   const alight = alightIndex >= 0 ? stops[alightIndex] : undefined;
   const arriveAt = alight?.estimatedDeparture ?? alight?.scheduledArrival ?? alight?.scheduledDeparture;
   const minutes = arriveAt ? Math.max(0, Math.round((new Date(arriveAt).getTime() - now) / 60_000)) : null;
   const finalLeg = legIndex === legs.length - 1;
-  const arrived = stopsLeft === 0 && alight?.status !== 'upcoming';
+  const arrived = stopsLeft === 0;
 
   /*
     How old the position behind all of this actually is.
@@ -143,13 +121,22 @@ export function MyTripScreen() {
   const positionStale = Boolean(positionAt) && isStaleFix(positionAt, now);
   const positionLost = Boolean(positionAt) && fixAgeMs(positionAt, now) > 10 * 60_000;
 
+  // Not left yet. A bus parked at its terminal goes quiet, and being told its
+  // position is old is no use to someone standing beside it.
+  const boarding = boardIndex >= 0 ? stops[boardIndex] : undefined;
+  const leavesAt = boarding?.estimatedDeparture ?? boarding?.scheduledDeparture;
+  const waiting =
+    boarding != null &&
+    boarding.status !== 'departed' &&
+    leavesAt != null &&
+    new Date(leavesAt).getTime() > now;
+
   /*
     Before the vehicle is running there is no "next" stop to count back from,
     and the screen put a question mark in the place a number goes. The length
     of the leg is known from the timetable whether anything is moving or not,
     so it says that instead and labels it for what it is.
   */
-  const boardIndex = stops.findIndex((st) => st.stopId === leg.boardStopId);
   const legLength = boardIndex >= 0 && alightIndex > boardIndex ? alightIndex - boardIndex : null;
   const counting = stopsLeft != null;
   const count = stopsLeft ?? legLength;
@@ -177,28 +164,27 @@ export function MyTripScreen() {
 
       {/* The one number that matters while you are on board. */}
       <section
-        className="relative overflow-hidden rounded-3xl px-5 py-5 text-white"
-        style={{ background: 'linear-gradient(150deg, #04351f 0%, #067a45 100%)' }}
+        className="board relative overflow-hidden rounded-3xl px-5 py-5"
       >
         <div className="flex items-start justify-between gap-3">
-          <p className="text-mini font-bold tracking-[0.18em] text-white/60 uppercase">
+          <p className="text-small text-[var(--board-muted)]">
             {finalLeg ? 'Get off at' : 'Change at'}
           </p>
           {/* The age of the fix, not the age of the response. */}
           <LiveIndicator
-            freshness={positionStale ? 'stale' : freshness}
+            freshness={positionStale ? (waiting ? 'scheduled' : 'stale') : freshness}
             updatedAt={positionAt ?? meta?.updatedAt ?? null}
             compact
           />
         </div>
-        <p className="mt-1 truncate text-[26px] leading-tight font-bold">{tidy(leg.alightStopName)}</p>
+        <p className="mt-1 font-display text-[32px] leading-[1.05] font-semibold text-balance">{tidy(leg.alightStopName)}</p>
 
         <div className="mt-4 flex items-end gap-5">
           <div>
-            <p className="tabular text-[46px] leading-none font-black">
-              {loading && count == null ? '–' : (count ?? '–')}
+            <p className="tabular text-[52px] leading-[0.85] font-semibold">
+              {count == null ? (loading ? '…' : '–') : <Roll value={String(count)} />}
             </p>
-            <p className="mt-1 text-mini font-semibold tracking-wide text-white/60">
+            <p className="mt-1.5 text-small text-[var(--board-muted)]">
               {counting
                 ? count === 1
                   ? 'stop to go'
@@ -208,30 +194,34 @@ export function MyTripScreen() {
                   : 'stops on this leg'}
             </p>
           </div>
-          <span aria-hidden className="mb-6 h-10 w-px bg-white/20" />
+          <span aria-hidden className="mb-6 h-10 w-px bg-[var(--board-rule)]" />
           <div>
-            <p className="tabular text-[24px] leading-none font-bold">
+            <p className="tabular text-[28px] leading-none font-semibold">
               {minutes != null ? untilLabel(minutes) : '—'}
             </p>
-            <p className="mt-1 text-mini font-semibold tracking-wide text-white/60">
+            <p className="mt-1.5 text-small text-[var(--board-muted)]">
               {arriveAt ? formatClock(arriveAt) : 'no estimate yet'}
             </p>
           </div>
         </div>
 
         {arrived ? (
-          <p className="mt-4 rounded-xl bg-white/15 px-3 py-2 text-small font-bold">
+          <p className="mt-4 rounded-xl bg-white px-3 py-2.5 text-ui font-semibold text-[#0c2340]">
             {finalLeg ? 'This is your stop.' : 'Change here for your next leg.'}
           </p>
         ) : null}
 
-        {positionStale ? (
-          <p className="mt-4 flex items-start gap-2 rounded-xl bg-[#ffd078]/20 px-3 py-2 text-small font-semibold text-[#ffe8b8]">
+        {waiting ? (
+          <p className="mt-4 rounded-xl bg-[var(--board-well)] px-3 py-2 text-ui font-medium">
+            Leaves {tidy(leg.boardStopName)} at {formatClock(leavesAt)}
+          </p>
+        ) : positionStale ? (
+          <p className="mt-4 flex items-start gap-2 rounded-xl bg-[var(--board-well)] px-3 py-2 text-small font-medium text-[var(--board-late)]">
             <span aria-hidden>!</span>
             <span>
               {positionLost
                 ? `This ${detail?.vehicleType === 'bus' ? 'bus' : 'train'} has not reported its position in ${sinceLabel(positionAt, now)}. Treat the count beside it as a guess until it does.`
-                : `Position last reported ${formatAge(positionAt, now)} — the countdown may be behind.`}
+                : `Position last reported ${formatAge(positionAt, now)}. The countdown may be behind.`}
             </span>
           </p>
         ) : null}
@@ -240,7 +230,7 @@ export function MyTripScreen() {
           {detail ? (
             <Link
               href={`/map?trip=${encodeURIComponent(detail.id)}`}
-              className="rounded-full bg-white/15 px-3.5 py-2 text-tiny font-bold ring-1 ring-white/20"
+              className="flex min-h-11 items-center rounded-full bg-[var(--board-well)] px-4 text-small font-semibold"
             >
               Show on map
             </Link>
@@ -248,11 +238,8 @@ export function MyTripScreen() {
           {legs.length > 1 ? (
             <button
               type="button"
-              onClick={() => {
-                setSteered(true);
-                setLegIndex((i) => (i + 1) % legs.length);
-              }}
-              className="rounded-full bg-white/15 px-3.5 py-2 text-tiny font-bold ring-1 ring-white/20"
+              onClick={() => steer((legIndex + 1) % legs.length)}
+              className="flex min-h-11 items-center rounded-full bg-[var(--board-well)] px-4 text-small font-semibold"
             >
               {finalLeg ? 'Back to first leg' : 'Look at next leg'}
             </button>
@@ -262,8 +249,12 @@ export function MyTripScreen() {
               type="button"
               onClick={() => setAwake((v) => !v)}
               aria-pressed={awake}
-              className="rounded-full px-3.5 py-2 text-tiny font-bold ring-1 ring-white/20"
-              style={awake ? { background: '#7dfab8', color: '#04351f' } : { background: 'rgb(255 255 255 / 0.15)' }}
+              className="flex min-h-11 items-center rounded-full px-4 text-small font-semibold"
+              style={
+                awake
+                  ? { background: 'var(--board-fg)', color: 'var(--board-bg)' }
+                  : { background: 'var(--board-well)' }
+              }
             >
               {awake ? 'Screen staying on' : 'Keep screen on'}
             </button>
@@ -293,6 +284,7 @@ export function MyTripScreen() {
           now={now}
           armedStopIds={stopAlerts.armedStopIds}
           onToggleAlert={stopAlerts.toggle}
+          plain
         />
       ) : (
         <Skeleton className="mt-3 h-64 rounded-2xl" />

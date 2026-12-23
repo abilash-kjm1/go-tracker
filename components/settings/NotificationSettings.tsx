@@ -170,7 +170,7 @@ export function NotificationSettings() {
             phone — which makes it the only one that needs a way out here.
           */}
           <div>
-            <p className="mb-1.5 text-mini font-semibold tracking-wide text-faint uppercase">
+            <p className="mb-1.5 text-tiny font-medium text-faint">
               You will be told about
             </p>
             <ul className="space-y-1">

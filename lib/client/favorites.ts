@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { stableRouteId } from '@/lib/transit/routeId';
 import type { VehicleType } from '@/lib/transit/types';
 
 /**
@@ -28,10 +29,21 @@ function read(): Favorite[] {
     const raw = localStorage.getItem(KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? (parsed as Favorite[]) : [];
+    return Array.isArray(parsed) ? currentIds(parsed as Favorite[]) : [];
   } catch {
     return [];
   }
+}
+
+/** Lines starred under a past timetable's id, brought up to date and merged. */
+function currentIds(list: Favorite[]): Favorite[] {
+  const seen = new Set<string>();
+  return list
+    .map((f) => (f.kind === 'route' ? { ...f, id: stableRouteId(f.id) } : f))
+    .filter((f) => {
+      const key = `${f.kind}:${f.id}`;
+      return seen.has(key) ? false : Boolean(seen.add(key));
+    });
 }
 
 function write(list: Favorite[]) {
