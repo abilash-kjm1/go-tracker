@@ -1,34 +1,76 @@
 /*
  * GO Tracker service worker.
  *
- * App shell is cached so the PWA opens offline. Transit API responses are
- * network-first and stored in a separate cache; when a cached API response is
- * served, the `x-gt-cached-at` header tells the UI exactly how old it is so it
- * is never presented as live.
+ * Two rules hold this file together.
+ *
+ * A document and the hashed assets it names belong to one build and only one
+ * build. The HTML Next.js emits points at `/_next/static/chunks/<id>.<hash>.js`,
+ * and those paths move every time the app is rebuilt. Serve last week's HTML to
+ * somebody and the browser goes looking for chunks that are no longer where that
+ * document says they are: the script request comes back as something that is not
+ * a script, the page throws a ChunkLoadError before it has drawn anything, and
+ * the only way out a visitor has is to know how to clear a service worker. So
+ * documents are never served from the cache while the network can answer, and
+ * everything that belongs to a build is kept in a cache named after that build
+ * and thrown away whole when the next one takes over.
+ *
+ * Transit data is the opposite: it has to outlive a deploy. The API cache is
+ * deliberately not keyed to the build, and when a cached API response is served
+ * the `x-gt-cached-at` header tells the UI exactly how old it is so it is never
+ * presented as live.
  */
 
-const SHELL_CACHE = 'gt-shell-v1';
+/*
+ * Which build this worker belongs to, read from the `?v=` on its own script
+ * URL — `self.location` in a worker is the script it was loaded from.
+ *
+ * This is also what makes a deploy reach an existing visitor at all. The bytes
+ * of public/sw.js are identical from one build to the next, so a browser that
+ * re-checks it finds no change and keeps the worker it already has, forever.
+ * ServiceWorker.tsx registers `/sw.js?v=<build id>`, so the script URL itself
+ * changes on every deploy and the browser installs a new worker.
+ */
+const BUILD = new URL(self.location.href).searchParams.get('v') || 'unversioned';
+
+/* This build's documents and hashed assets. Disposable by design. */
+const SHELL_CACHE = `gt-shell-${BUILD}`;
+
+/* Timetables and vehicle positions. Must survive a deploy — see above. */
 const API_CACHE = 'gt-api-v1';
+
+const KEEP = [SHELL_CACHE, API_CACHE];
+
 const SHELL_URLS = ['/', '/map', '/stations', '/favorites', '/offline', '/icons/icon.svg'];
+const OFFLINE_URL = '/offline';
 
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches
-      .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_URLS).catch(() => undefined))
-      .then(() => self.skipWaiting()),
-  );
+  event.waitUntil(precache().then(() => self.skipWaiting()));
 });
+
+async function precache() {
+  const cache = await caches.open(SHELL_CACHE);
+  /*
+   * `cache: 'reload'` because the HTTP cache may still be holding the documents
+   * of the build this one replaces, and a precache that seeds itself from those
+   * would hand the stale-HTML problem straight back. One URL that fails must not
+   * cost us the whole offline shell either, so they are settled one at a time
+   * rather than through addAll, which is all-or-nothing.
+   */
+  await Promise.allSettled(
+    SHELL_URLS.map(async (url) => {
+      const response = await fetch(new Request(url, { cache: 'reload' }));
+      if (response.ok) await cache.put(url, response);
+    }),
+  );
+}
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches
       .keys()
-      .then((keys) =>
-        Promise.all(
-          keys.filter((k) => k !== SHELL_CACHE && k !== API_CACHE).map((k) => caches.delete(k)),
-        ),
-      )
+      // Every shell cache but this build's, and anything else left behind by an
+      // older version of this file.
+      .then((keys) => Promise.all(keys.filter((k) => !KEEP.includes(k)).map((k) => caches.delete(k))))
       .then(() => self.clients.claim()),
   );
 });
@@ -45,12 +87,37 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  if (request.mode === 'navigate') {
-    event.respondWith(navigationHandler(request));
+  /*
+   * Build output: content-hashed and immutable, so cache-first costs nothing and
+   * makes the offline shell genuinely render rather than load a document whose
+   * scripts are missing.
+   *
+   * It is answered here, ahead of every other branch, for one reason: nothing
+   * under /_next/static/ may ever be answered with a document. If a chunk cannot
+   * be fetched the request has to fail as a chunk — a fallback page returned
+   * under a .js URL is what turns one missing asset into a dead screen instead
+   * of a retryable ChunkLoadError.
+   */
+  if (url.pathname.startsWith('/_next/static/')) {
+    event.respondWith(assetFirst(request));
     return;
   }
 
-  event.respondWith(cacheFirst(request));
+  if (request.mode === 'navigate') {
+    event.respondWith(documentNetworkFirst(request));
+    return;
+  }
+
+  if (url.pathname.startsWith('/icons/') || url.pathname === '/manifest.webmanifest') {
+    event.respondWith(assetFirst(request));
+    return;
+  }
+
+  /*
+   * Everything else — RSC payloads, the other API routes — is left to the
+   * browser. There is nothing useful to add, and a handler that touches them is
+   * a handler that can get them wrong.
+   */
 });
 
 async function networkFirst(request) {
@@ -72,23 +139,34 @@ async function networkFirst(request) {
   }
 }
 
-async function navigationHandler(request) {
+async function documentNetworkFirst(request) {
+  const cache = await caches.open(SHELL_CACHE);
+  // Keyed by path, so a page costs one entry however many query strings it is
+  // visited with, and so this agrees with what precache() stored.
+  const key = new URL(request.url).pathname;
   try {
-    return await fetch(request);
+    const response = await fetch(request);
+    /*
+     * Only a real document is worth keeping. An error page or a redirect would
+     * be a poor thing to hand somebody who is offline, and a redirected response
+     * cannot be replayed to a navigation in any case.
+     */
+    if (response.ok && !response.redirected) {
+      cache.put(key, response.clone()).catch(() => undefined);
+    }
+    return response;
   } catch {
-    const cache = await caches.open(SHELL_CACHE);
-    return (await cache.match(request)) ?? (await cache.match('/offline')) ?? Response.error();
+    return (await cache.match(key)) ?? (await cache.match(OFFLINE_URL)) ?? Response.error();
   }
 }
 
-async function cacheFirst(request) {
+async function assetFirst(request) {
   const cache = await caches.open(SHELL_CACHE);
   const cached = await cache.match(request);
   if (cached) return cached;
+  // No fallback here on purpose: a failure has to surface as a failed asset.
   const response = await fetch(request);
-  if (response.ok && new URL(request.url).pathname.startsWith('/icons/')) {
-    cache.put(request, response.clone());
-  }
+  if (response.ok) cache.put(request, response.clone()).catch(() => undefined);
   return response;
 }
 

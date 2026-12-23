@@ -19,7 +19,17 @@ export function ServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     if (process.env.NODE_ENV !== 'production') return;
     const register = () => {
-      navigator.serviceWorker.register('/sw.js').catch(() => {
+      /*
+       * The build id in the script URL is load-bearing, not decoration. The
+       * worker's own bytes do not change between deploys, so without it the
+       * browser keeps the worker a visitor installed the first time they came
+       * and a new deploy never reaches them; and the worker reads the id back
+       * off this URL to name the cache holding this build's documents, so a
+       * deploy cannot leave somebody being served HTML that names chunks which
+       * have since moved. See public/sw.js.
+       */
+      const build = process.env.NEXT_PUBLIC_BUILD_ID || 'unversioned';
+      navigator.serviceWorker.register(`/sw.js?v=${encodeURIComponent(build)}`).catch(() => {
         // Registration failures are non-fatal — the app still works online.
       });
     };
