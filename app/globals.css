@@ -558,18 +558,9 @@ body {
   outline: none;
 }
 
-/* Vehicle markers collapse to their icon when the map is zoomed out. */
-.gt-marker[data-compact='true'],
-.gt-marker[data-followed='true'] {
-  padding: 3px !important;
-}
+/* The followed vehicle sits above the rest. */
 .gt-marker[data-followed='true'] {
   z-index: 3;
-  box-shadow: 0 0 0 4px rgb(245 158 11 / 0.35), var(--shadow-card) !important;
-}
-.gt-marker[data-compact='true'] .gt-marker-label,
-.gt-marker[data-followed='true'] .gt-marker-label {
-  display: none !important;
 }
 .gt-marker:hover {
   transform: scale(1.06);
@@ -811,75 +802,49 @@ body {
   background: linear-gradient(to left, var(--bg), transparent);
 }
 
-/* ---- Map marker density --------------------------------------------------
-   With the whole region on screen there are a hundred and fifty buses and a
-   couple of dozen trains, and at equal size the buses bury the trains — the
-   map becomes a field of identical orange discs. GTFS gives every bus route
-   the same colour, so there is not even hue to tell them apart at a glance.
+/* ---- Map markers ---------------------------------------------------------
+   The marker is the direction. A moving vehicle is an arrowhead pointing the
+   way it is going; one reporting itself stopped is a plain dot; one whose
+   fix has aged is the same shape in dashed outline. All three are drawn in
+   the SVG inside .gt-marker-icon, so this file only sizes and stacks them.
 
-   So zoomed out a bus becomes a small coloured dot while a train keeps its
-   icon, and the trains read immediately. Zoom in and the buses come back at
-   full size, because by then there are few enough on screen to matter
-   individually. No clustering and no numbers — those hid the trains entirely. */
-.gt-marker[data-compact='true'][data-mode='bus'] {
-  padding: 2px !important;
-  opacity: 0.88;
-}
+   There is no chrome around any of them -- see the note on the marker's
+   inline style for why the pill went.
+
+   Buses are smaller and sit under the trains. GTFS gives every bus route the
+   same colour, so at equal size a hundred and fifty identical arrowheads
+   bury the two dozen that are trains, and hue cannot separate them. */
 .gt-marker[data-compact='true'][data-mode='bus'] .gt-marker-icon {
-  width: 11px !important;
-  height: 11px !important;
+  width: 17px !important;
+  height: 17px !important;
+  opacity: 0.9;
 }
-.gt-marker[data-compact='true'][data-mode='bus'] .gt-marker-glyph {
-  display: none;
-}
-
-/* A train at regional zoom keeps its icon and sits above the buses. */
 .gt-marker[data-compact='true'][data-mode='train'] {
   z-index: 2;
 }
 
-/* The rider's own vehicle outranks both, whatever it is. The [data-mode] is
-   carried only to match the specificity of the bus rule above — without it
-   that rule wins and the one marker the rider came to find shrinks to a dot
-   along with the other hundred and forty-six. */
+/* The rider's own vehicle outranks both. A ring rather than an outline,
+   because an outline on a transparent pill is a square drawn around an
+   arrow. [data-mode] is carried only to outrank the bus rule above. */
 .gt-marker[data-mine='true'][data-mode] .gt-marker-icon {
-  width: 20px !important;
-  height: 20px !important;
-}
-.gt-marker[data-mine='true'][data-mode] .gt-marker-glyph {
-  display: block !important;
+  width: 24px !important;
+  height: 24px !important;
+  opacity: 1 !important;
+  border-radius: 999px;
+  box-shadow: 0 0 0 2px #34d399;
 }
 .gt-marker[data-mine='true'][data-mode] {
-  padding: 3px !important;
   opacity: 1 !important;
   z-index: 4;
 }
 
-/* ---- Direction of travel -------------------------------------------------
-   The arrow rides around the rim of the marker rather than turning inside it.
-   A zero-size wrapper sits on the icon's centre and carries the rotation; the
-   arrow itself is offset upward from that centre, so rotating the wrapper
-   sweeps it round the edge and it always points the way the vehicle is going.
-   The previous version was pinned to the top-left corner and only spun on the
-   spot, which put a southbound arrow above the marker pointing down. */
-.gt-marker-arrow {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 0;
-  height: 0;
-  transform: rotate(var(--gt-deg, 0deg));
-  pointer-events: none;
-}
-.gt-marker-arrow svg {
-  position: absolute;
-  left: -6px;
-  top: calc(-1 * var(--gt-arrow-orbit, 16px));
-}
-
-/* A bus shrunk to a dot keeps its arrow, drawn in closer to match. */
-.gt-marker[data-compact='true'][data-mode='bus'] {
-  --gt-arrow-orbit: 11px;
+/* The followed vehicle, same idea in amber, with its trip number alongside. */
+.gt-marker[data-followed='true'][data-mode] .gt-marker-icon {
+  width: 24px !important;
+  height: 24px !important;
+  opacity: 1 !important;
+  border-radius: 999px;
+  box-shadow: 0 0 0 3px rgb(245 158 11 / 0.45);
 }
 
 /* --- rolling digits ------------------------------------------------------ */

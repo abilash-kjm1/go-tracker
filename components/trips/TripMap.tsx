@@ -5,7 +5,7 @@ import 'maplibre-gl/dist/maplibre-gl.css';
 import maplibregl, { type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import { useEffect, useRef, useState } from 'react';
 import { formatClockParts } from '@/lib/transit/time';
-import { basemapBackground, basemapStyleUrl } from '@/components/map/mapStyle';
+import { basemapBackground, basemapStyle } from '@/components/map/mapStyle';
 import { useTheme } from '@/lib/client/theme';
 import type { TripDetail } from '@/lib/transit/types';
 
@@ -64,7 +64,7 @@ export function TripMap({ trip }: { trip: TripDetail }) {
 
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: basemapStyleUrl(resolved),
+      style: basemapStyle(resolved),
       attributionControl: { compact: true },
       dragRotate: false,
       pitchWithRotate: false,
@@ -239,7 +239,7 @@ export function TripMap({ trip }: { trip: TripDetail }) {
 
   useEffect(() => {
     const map = mapRef.current;
-    if (map) map.setStyle(basemapStyleUrl(resolved));
+    if (map) map.setStyle(basemapStyle(resolved));
   }, [resolved]);
 
   if (points.length < 2) return null;

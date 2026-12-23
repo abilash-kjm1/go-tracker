@@ -6,11 +6,13 @@ import clsx from 'clsx';
 import maplibregl, { type GeoJSONSource, type Map as MapLibreMap, type Marker } from 'maplibre-gl';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { basemapBackground, basemapStyleUrl, GTHA_BOUNDS, GTHA_CENTER } from './mapStyle';
+import { basemapBackground, basemapStyle, GTHA_BOUNDS, GTHA_CENTER } from './mapStyle';
+import { NearbySheet } from './NearbySheet';
 import { VehicleSheet } from '@/components/vehicles/VehicleSheet';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
-import { ModeIcon, readableOn, vehicleWord } from '@/components/ui/primitives';
+import { ModeIcon, Segmented, vehicleWord } from '@/components/ui/primitives';
 import { useActiveTrip } from '@/lib/client/activeTrip';
+import { DARK_LIFT, liftHex } from '@/lib/client/color';
 import { useTheme } from '@/lib/client/theme';
 import { useTransit } from '@/lib/client/useTransit';
 import { FRESH_MS, LOST_MS, fixAgeMs, markerMotion } from '@/lib/transit/liveness';
@@ -25,6 +27,28 @@ import type {
 } from '@/lib/transit/types';
 
 type ModeFilter = 'all' | VehicleType;
+
+/**
+ * Which way round a service is running.
+ *
+ * GO is a radial network: everything either runs into Union or out of it,
+ * and that — not a compass bearing — is how a rider holds direction in their
+ * head. Taken straight from the feed's own origin and destination, so a
+ * service that touches Union at neither end belongs to neither and is only
+ * ever shown under "all".
+ */
+type Direction = 'all' | 'to' | 'from';
+
+const UNION = /\bunion\b/i;
+
+export function runsToward(vehicle: LiveVehicle, direction: Direction): boolean {
+  if (direction === 'all') return true;
+  const end = direction === 'to' ? vehicle.destination : vehicle.origin;
+  return UNION.test(end ?? '');
+}
+
+/** The station colour for a stop no single train line can claim. */
+const DEFAULT_STATION = '#4f6939';
 
 interface MarkerEntry {
   marker: Marker;
@@ -59,6 +83,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
   const [ready, setReady] = useState(false);
   const [mode, setMode] = useState<ModeFilter>('all');
   const [routeId, setRouteId] = useState<string>('all');
+  const [direction, setDirection] = useState<Direction>('all');
   const [selected, setSelected] = useState<LiveVehicle | null>(null);
   const [showStations, setShowStations] = useState(true);
   const [showLines, setShowLines] = useState(true);
@@ -110,10 +135,11 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
       if (fixAgeMs(v.updatedAt, now) > LOST_MS) return false;
       return (
         (mode === 'all' || v.vehicleType === mode) &&
-        (routeId === 'all' || v.routeId === routeId)
+        (routeId === 'all' || v.routeId === routeId) &&
+        runsToward(v, direction)
       );
     });
-  }, [vehicles, mode, routeId, following]);
+  }, [vehicles, mode, routeId, following, direction]);
 
   /** Only offer filters for services that actually appear in the live data. */
   const activeRoutes = useMemo(() => {
@@ -125,6 +151,32 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
     const set = new Set((vehicles ?? []).map((v) => v.vehicleType));
     return [...set];
   }, [vehicles]);
+
+  /*
+    Which way a vehicle is pointing.
+
+    Taken from where it says it is to the stop it says it is heading for —
+    not from the bearing between its last two fixes, which was the old
+    source and is wrong twice over. Two fixes thirty metres apart on a
+    train doing 90 produce a bearing that swings wildly poll to poll, and
+    after a gap in reporting the line between them points across whatever
+    the vehicle drove around. The next stop is published, it does not
+    flicker, and pointing at it is a claim the feed already makes.
+  */
+  const stopPoint = useMemo(
+    () => new Map(stops.map((s) => [s.id, [s.lon, s.lat] as [number, number]])),
+    [stops],
+  );
+  const courseOf = useCallback(
+    (vehicle: LiveVehicle): number | null => {
+      const next = vehicle.nextStopId ? stopPoint.get(vehicle.nextStopId) : undefined;
+      if (!next || !Number.isFinite(vehicle.latitude) || !Number.isFinite(vehicle.longitude)) {
+        return null;
+      }
+      return bearing([vehicle.longitude, vehicle.latitude], next);
+    },
+    [stopPoint],
+  );
 
   const followed = useMemo(
     () => (following ? (vehicles ?? []).find((v) => v.tripId === following) : undefined),
@@ -146,7 +198,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
     if (!containerRef.current || mapRef.current) return;
     const map = new maplibregl.Map({
       container: containerRef.current,
-      style: basemapStyleUrl(resolved),
+      style: basemapStyle(resolved),
       center: GTHA_CENTER,
       zoom: 8.4,
       maxBounds: GTHA_BOUNDS,
@@ -184,7 +236,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !ready) return;
-    map.setStyle(basemapStyleUrl(resolved));
+    map.setStyle(basemapStyle(resolved));
     // Re-adding sources after a style swap happens on styledata below.
   }, [resolved, ready]);
 
@@ -444,6 +496,71 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
     [routes],
   );
 
+  /*
+    A station painted in the colour of the line that calls there, which is
+    how every transit map in the world says which line a stop is on.
+
+    Lifted toward white in the dark theme for the same reason the markers
+    are: Barrie's navy measures 0.04 relative luminance and the basemap
+    behind it is nearly as dark, so the unlifted dot is a hole rather than a
+    station. The light theme leaves the colour exactly as GO publishes it.
+  */
+  const stationTint = useMemo(() => {
+    const lift = resolved === 'dark' ? DARK_LIFT : 0;
+    const byRoute = new Map<string, string>();
+    for (const route of routes) {
+      if (route.type !== 'train') continue;
+      byRoute.set(route.id, liftHex(route.color ?? DEFAULT_STATION, lift));
+    }
+    return byRoute;
+  }, [routes, resolved]);
+
+  /*
+    Which side of the track each station's name goes on.
+
+    Every label used to sit directly under its dot, which is fine until the
+    track runs north to south — and most of GO does. Then "under the dot" is
+    on the line, and the name lies along the corridor it is naming.
+
+    So the name goes perpendicular to the track: beside a line running up
+    the screen, below one running across it. The angle comes from the
+    route's own geometry, measured at the nearest point to the station, so
+    it follows the real curve of the corridor rather than a guess.
+  */
+  const stationSide = useMemo(() => {
+    const side = new Map<string, 'left' | 'top'>();
+    if (!lines.length) return side;
+    const byId = new Map(lines.map((l) => [l.id, l]));
+
+    for (const stop of stops) {
+      let bestSq = Infinity;
+      let bestAngle = 0;
+      for (const routeId of stop.routeIds) {
+        const line = byId.get(routeId);
+        if (!line) continue;
+        for (let i = 1; i < line.points.length; i++) {
+          const a = line.points[i - 1];
+          const b = line.points[i];
+          const sq = sqSegDist(stop.lon, stop.lat, a, b);
+          if (sq < bestSq) {
+            bestSq = sq;
+            // Longitude is compressed at this latitude; without the
+            // correction a diagonal corridor measures as flatter than it is.
+            bestAngle = Math.abs(
+              (Math.atan2((b[1] - a[1]) * LAT_PER_LON, b[0] - a[0]) * 180) / Math.PI,
+            );
+          }
+        }
+      }
+      if (bestSq === Infinity) continue;
+      // Within 35 degrees of horizontal the track runs across the screen and
+      // the clear space is above or below. Otherwise it is to the side.
+      const flat = bestAngle < 35 || bestAngle > 145;
+      side.set(stop.id, flat ? 'top' : 'left');
+    }
+    return side;
+  }, [stops, lines]);
+
   const stationGeoJson = useMemo(
     () => ({
       type: 'FeatureCollection' as const,
@@ -455,6 +572,13 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           name: s.name,
           label: s.name.replace(/\s+GO(\s+Bus)?$/i, ''),
           isStation: s.modes.includes('train') ? 1 : 0,
+          // One line calling here names the colour. None or several and
+          // there is no single line to name, so it keeps the neutral one —
+          // several is an interchange and is drawn white anyway.
+          tint:
+            s.routeIds.filter((id) => stationTint.has(id)).length === 1
+              ? stationTint.get(s.routeIds.find((id) => stationTint.has(id))!)!
+              : liftHex(DEFAULT_STATION, resolved === 'dark' ? DARK_LIFT : 0),
           /*
             Where you can change trains, drawn the way every transit map
             draws it. Counted from the routes actually scheduled to call
@@ -463,10 +587,23 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           */
           interchange:
             s.routeIds.filter((id) => trainRouteIds.has(id)).length >= 2 ? 1 : 0,
+          // 'top' anchors the text's top edge at the dot, so the name sits
+          // below it; 'left' sits it to the right. Both are off the track.
+          side: stationSide.get(s.id) ?? 'top',
+          /*
+            Collision order. Where two names cannot both fit, the one that
+            matters wins: an interchange over a station, a station over a
+            bus stop. Lower sorts first, and first drawn is kept.
+          */
+          rank: s.routeIds.filter((id) => trainRouteIds.has(id)).length >= 2
+            ? 0
+            : s.modes.includes('train')
+              ? 1
+              : 2,
         },
       })),
     }),
-    [stops, trainRouteIds],
+    [stops, trainRouteIds, stationTint, resolved, stationSide],
   );
 
   const addStationLayers = useCallback(() => {
@@ -491,7 +628,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         paint: {
           'circle-radius': isStation ? (['case', inter, 7, 5.5] as unknown as number) : 3.5,
           'circle-color': isStation
-            ? (['case', inter, '#ffffff', '#4f6939'] as unknown as string)
+            ? (['case', inter, '#ffffff', ['get', 'tint']] as unknown as string)
             : resolved === 'dark'
               ? '#7f8b9e'
               : '#5a6579',
@@ -517,14 +654,21 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         'text-field': ['get', 'label'],
         'text-font': ['noto_sans_bold'],
         'text-size': ['interpolate', ['linear'], ['zoom'], 9, 10.5, 13, 12.5],
-        'text-anchor': 'top',
-        'text-offset': [0, 0.8],
+        'text-anchor': ['get', 'side'],
+        'text-offset': offsetForSide,
+        'text-padding': 4,
         'text-optional': true,
+        'symbol-sort-key': ['get', 'rank'],
       },
       paint: {
-        'text-color': resolved === 'dark' ? '#eceff4' : '#1f2735',
-        'text-halo-color': resolved === 'dark' ? '#171a16' : '#ffffff',
-        'text-halo-width': 1.8,
+        'text-color': resolved === 'dark' ? '#EDF1F6' : '#1F1E1B',
+        /*
+          The halo is the map's own ground, thick enough to knock a clean
+          hole in a corridor where a name has to cross one. Any other colour
+          and the gap reads as a break in the service.
+        */
+        'text-halo-color': basemapBackground(resolved),
+        'text-halo-width': 2.4,
       },
     });
     map.addLayer({
@@ -537,14 +681,16 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         'text-field': ['get', 'label'],
         'text-font': ['noto_sans_regular'],
         'text-size': 11,
-        'text-anchor': 'top',
-        'text-offset': [0, 0.7],
+        'text-anchor': ['get', 'side'],
+        'text-offset': offsetForSide,
+        'text-padding': 4,
         'text-optional': true,
+        'symbol-sort-key': ['get', 'rank'],
       },
       paint: {
-        'text-color': resolved === 'dark' ? '#b7c0cf' : '#3a4557',
-        'text-halo-color': resolved === 'dark' ? '#171a16' : '#ffffff',
-        'text-halo-width': 1.5,
+        'text-color': resolved === 'dark' ? '#9AA5B3' : '#5B574F',
+        'text-halo-color': basemapBackground(resolved),
+        'text-halo-width': 2,
       },
     });
 
@@ -741,7 +887,6 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         if (moved) {
           const now = performance.now();
           const current = existing.marker.getLngLat();
-          const heading = bearing([current.lng, current.lat], target);
 
           /*
             How the marker crosses the gap between two fixes.
@@ -778,9 +923,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           updateMarkerEl(
             existing.el,
             vehicle,
-            // The line across a teleport points nowhere the vehicle drove, so
-            // it is not a heading. Keep the last one we had grounds for.
-            teleported ? null : heading,
+            courseOf(vehicle),
             routeColorRef.current.get(vehicle.routeId ?? ''),
             Boolean(vehicle.tripId && myTripIdsRef.current.has(vehicle.tripId)),
           );
@@ -791,7 +934,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           updateMarkerEl(
             existing.el,
             vehicle,
-            null,
+            courseOf(vehicle),
             routeColorRef.current.get(vehicle.routeId ?? ''),
             Boolean(vehicle.tripId && myTripIdsRef.current.has(vehicle.tripId)),
           );
@@ -800,6 +943,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         const el = createMarkerEl(
           vehicle,
           map.getZoom() < 10,
+          courseOf(vehicle),
           routeColorRef.current.get(vehicle.routeId ?? ''),
           Boolean(vehicle.tripId && myTripIdsRef.current.has(vehicle.tripId)),
         );
@@ -837,7 +981,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         markersRef.current.delete(id);
       }
     }
-  }, [visible, ready, following]);
+  }, [visible, ready, following, courseOf]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -934,7 +1078,16 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         The map is told how much room that bar needs and moves its own
         furniture up, rather than each piece guessing.
       */
-      style={{ '--map-chrome-bottom': activeTrip ? '4.25rem' : '0px' } as React.CSSProperties}
+      style={
+        {
+          // The sheet's collapsed height, plus the active-trip bar when
+          // there is one, so the key and the follow card clear both.
+          '--map-chrome-bottom': activeTrip ? '11.25rem' : '7rem',
+          // Markers are outlined in the map's own ground so they separate
+          // from whatever they are sitting on, including their own line.
+          '--gt-ground': basemapBackground(resolved),
+        } as React.CSSProperties
+      }
       className="relative h-[calc(100dvh-4rem-env(safe-area-inset-bottom))] w-full md:h-dvh">
       {/* size-full, not absolute: maplibre-gl.css forces position:relative on .maplibregl-map. */}
       <div
@@ -956,6 +1109,27 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           <span className="tabular text-tiny font-semibold text-muted">
             {visible.length} shown
           </span>
+        </div>
+
+        {/*
+          Direction first, above the mode and route chips.
+
+          GO is radial: every service runs into Union or out of it, and that
+          is how a rider holds the network in their head — not as forty-four
+          routes. One tap here halves what is on screen and answers the
+          question the map was silent on.
+        */}
+        <div className="pointer-events-auto">
+          <Segmented<Direction>
+            value={direction}
+            onChange={setDirection}
+            ariaLabel="Direction of travel"
+            options={[
+              { value: 'all', label: 'All' },
+              { value: 'to', label: 'To Union' },
+              { value: 'from', label: 'From Union' },
+            ]}
+          />
         </div>
 
         <div className="map-fade relative">
@@ -990,7 +1164,7 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
         </div>
       </div>
 
-      <MapLegend routes={activeRoutes} showStations={showStations} />
+      <MapLegend routes={activeRoutes} showStations={showStations} showLines={showLines} />
 
       {following ? (
         <div className="pointer-events-none absolute inset-x-0 bottom-[calc(1.5rem+var(--map-chrome-bottom,0px))] z-10 flex justify-center px-4">
@@ -1047,6 +1221,15 @@ export function LiveMap({ stops, routes }: { stops: TransitStop[]; routes: Trans
           </p>
         </div>
       ) : null}
+
+      <NearbySheet
+        onFocusStop={(lon, lat) => {
+          const map = mapRef.current;
+          if (!map) return;
+          setLocked(false);
+          map.easeTo({ center: [lon, lat], zoom: Math.max(map.getZoom(), 13), duration: 600 });
+        }}
+      />
 
       <VehicleSheet vehicle={selected} onClose={() => setSelected(null)} />
     </div>
@@ -1179,34 +1362,14 @@ function FilterChip({
   );
 }
 
-// ---- marker DOM ----------------------------------------------------------
-
-const TRAIN_PATH =
-  '<path d="M10 2.2c3 0 4.9 1.6 4.9 4.1v5.6c0 1-.8 1.8-1.8 1.8H6.9c-1 0-1.8-.8-1.8-1.8V6.3c0-2.5 1.9-4.1 4.9-4.1Z" fill="currentColor"/>' +
-  '<rect x="7" y="5" width="6" height="3.1" rx="0.9" fill="#000" fill-opacity="0.34"/>' +
-  '<circle cx="7.5" cy="11" r="0.95" fill="#000" fill-opacity="0.34"/>' +
-  '<circle cx="12.5" cy="11" r="0.95" fill="#000" fill-opacity="0.34"/>' +
-  '<path d="M4.3 16.6h11.4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>';
-const BUS_PATH =
-  '<rect x="2.6" y="4.4" width="14.8" height="8.6" rx="2.1" fill="currentColor"/>' +
-  '<rect x="4.2" y="6" width="11.6" height="3.2" rx="0.9" fill="#000" fill-opacity="0.34"/>' +
-  '<circle cx="6.4" cy="15.1" r="2" fill="currentColor"/>' +
-  '<circle cx="13.6" cy="15.1" r="2" fill="currentColor"/>';
-
-/**
- * A key for the map, folded away by default.
- *
- * Open, it is the only place the map explains itself: which colour belongs to
- * which line, what the bright ring around one marker means, and what the small
- * dots are. Closed, it is a single button, because a legend permanently
- * occupying a corner of a phone screen is worse than no legend.
- */
 function MapLegend({
   routes,
   showStations,
+  showLines,
 }: {
   routes: TransitRoute[];
   showStations: boolean;
+  showLines: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const { trip } = useActiveTrip();
@@ -1241,11 +1404,31 @@ function MapLegend({
             </p>
           ) : null}
 
-          {showStations ? (
+          {showLines ? (
             <p className="mt-2 flex items-center gap-2 text-tiny">
-              <span aria-hidden className="size-2 shrink-0 rounded-full bg-[var(--fg-faint)]" />
-              Station or stop
+              <span
+                aria-hidden
+                className="h-[3px] w-4 shrink-0 rounded-full bg-[var(--fg-muted)]"
+              />
+              The track the route runs on
             </p>
+          ) : null}
+
+          {showStations ? (
+            <>
+              <p className="mt-2 flex items-center gap-2 text-tiny">
+                <span aria-hidden className="size-2 shrink-0 rounded-full bg-[var(--fg-faint)]" />
+                Station or stop
+              </p>
+              <p className="mt-2 flex items-center gap-2 text-tiny">
+                <span
+                  aria-hidden
+                  className="size-2.5 shrink-0 rounded-full bg-white"
+                  style={{ boxShadow: '0 0 0 2px var(--fg)' }}
+                />
+                Change trains here
+              </p>
+            </>
           ) : null}
         </div>
       ) : null}
@@ -1266,6 +1449,7 @@ function MapLegend({
 function createMarkerEl(
   vehicle: LiveVehicle,
   compact: boolean,
+  course: number | null,
   lineColor?: string,
   mine = false,
 ): HTMLElement {
@@ -1274,7 +1458,14 @@ function createMarkerEl(
   el.className = 'gt-marker';
   el.dataset.compact = compact ? 'true' : 'false';
   /*
-    No `position` here, ever.
+    No chrome, and no `position`, ever.
+
+    The pill this used to be — background, border, shadow, padding — existed
+    to hold a three-line label: route, destination, lateness. Zoomed in to a
+    street, a dozen of those pile on each other and on the corridor they are
+    running along, and the thing you came to see is underneath them. The
+    marker is an arrowhead at every zoom now; everything the label said is
+    one tap away in the sheet, and still on the marker for a screen reader.
 
     MapLibre places a marker by writing a translate transform onto this
     very element, and that only lands where it should while the element is
@@ -1284,11 +1475,50 @@ function createMarkerEl(
     Ontario. Anything inside the marker that needs a positioned ancestor
     hangs off .gt-marker-icon instead, which has one already.
   */
+  // Padding, not size: the arrowhead stays 24px but the thing you have to
+  // hit is 44, which is the smallest target a thumb should be asked for.
+  // It is symmetrical, so the marker stays centred on its position.
   el.style.cssText =
-    'display:flex;align-items:center;gap:6px;padding:3px 8px 3px 4px;border-radius:999px;border:1px solid var(--border-strong);background:var(--bg-elevated);box-shadow:var(--shadow-card);font:600 11px/1 var(--font-sans);color:var(--fg);cursor:pointer;transition:transform .15s ease;white-space:nowrap';
-  updateMarkerEl(el, vehicle, undefined, lineColor, mine);
+    'display:flex;align-items:center;padding:10px;border:0;background:none;cursor:pointer;transition:transform .15s ease';
+  updateMarkerEl(el, vehicle, course, lineColor, mine);
   return el;
 }
+
+/** Degrees of latitude per degree of longitude at 43.6N. */
+const LAT_PER_LON = 0.726;
+
+/** Squared distance from a point to a segment, in corrected degrees. */
+function sqSegDist(
+  lon: number,
+  lat: number,
+  a: [number, number],
+  b: [number, number],
+): number {
+  let x = a[0];
+  let y = a[1] / LAT_PER_LON;
+  let dx = b[0] - x;
+  let dy = b[1] / LAT_PER_LON - y;
+  const py = lat / LAT_PER_LON;
+  if (dx !== 0 || dy !== 0) {
+    const t = ((lon - x) * dx + (py - y) * dy) / (dx * dx + dy * dy);
+    if (t > 1) {
+      x = b[0];
+      y = b[1] / LAT_PER_LON;
+    } else if (t > 0) {
+      x += dx * t;
+      y += dy * t;
+    }
+  }
+  return (lon - x) ** 2 + (py - y) ** 2;
+}
+
+/** Where the name sits once its anchor has decided which side it is on. */
+const offsetForSide = [
+  'case',
+  ['==', ['get', 'side'], 'left'],
+  ['literal', [0.9, 0]],
+  ['literal', [0, 0.8]],
+] as unknown as [number, number];
 
 /** Compass bearing between two positions, for the direction-of-travel arrow. */
 function bearing(from: [number, number], to: [number, number]): number | null {
@@ -1310,7 +1540,6 @@ function updateMarkerEl(
 ) {
   const delayMin = vehicle.delaySeconds != null ? Math.round(vehicle.delaySeconds / 60) : 0;
   const late = delayMin >= 1;
-  const icon = vehicle.vehicleType === 'bus' ? BUS_PATH : TRAIN_PATH;
   // Each line keeps its own colour so trains are told apart at a glance; lateness
   // is a separate amber tag, never a change of the line colour.
   //
@@ -1322,10 +1551,6 @@ function updateMarkerEl(
   const tint = lineColor
     ? `color-mix(in srgb, ${lineColor} calc(100% - var(--lift)), white)`
     : 'var(--color-signal-500)';
-
-  // White on a lifted fill can fall below AA, so the glyph follows the fill:
-  // dark ink once the fill is light enough to need it.
-  const glyphInk = lineColor ? readableOn(lineColor) : '#0e1513';
 
   // The rider's own vehicle keeps its line colour — that is still how you know
   // which service it is — but gains a bright ring and a label, so it is findable
@@ -1339,20 +1564,33 @@ function updateMarkerEl(
   const stale = fixAgeMs(vehicle.updatedAt) > FRESH_MS;
   el.dataset.stale = stale ? 'true' : 'false';
 
-  // A train covers about a pixel per poll at regional zoom, so movement needs
-  // to be stated, not just animated: an arrow points the way it is heading.
-  // Not on a stale fix, though: the last heading we worked out is as old as
-  // the position, and an arrow is a claim about now.
+  /*
+    The marker is the direction.
+
+    A train covers about a pixel per poll at regional zoom, so "which way is
+    it going" cannot be answered by watching it move — it has to be stated.
+    It used to be stated by a 12px tick welded to the side of a circle,
+    which at the size these are drawn is not a shape anyone can read. The
+    marker is now the arrowhead itself: one form, pointing.
+
+    A vehicle reporting itself stopped is drawn as a plain dot, because a
+    stationary train has no heading to claim. A fix minutes old is drawn in
+    outline, dashed, keeping whichever shape it had — the same language the
+    rest of the app uses for a position that is the best answer available
+    rather than a current one.
+  */
   if (heading != null) el.dataset.heading = String(Math.round(heading));
-  const arrowDeg = el.dataset.heading;
-  const arrow =
-    arrowDeg && vehicle.isMoving && !stale
-      ? `<span class="gt-marker-arrow" style="--gt-deg:${arrowDeg}deg">
-           <svg viewBox="0 0 12 10" width="12" height="10" aria-hidden>
-             <path d="M6 0 11.4 9.4 6 7 0.6 9.4Z" fill="${tint}" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
-           </svg>
-         </span>`
-      : '';
+  const course = el.dataset.heading ? Number(el.dataset.heading) : null;
+  const points = vehicle.isMoving !== false && course != null;
+  const spin = points ? ` transform="rotate(${course})"` : '';
+  const ARROW = 'M0 -10 L8.6 8 L0 3.4 L-8.6 8 Z';
+  const body = stale
+    ? points
+      ? `<path d="${ARROW}" fill="none" stroke="${tint}" stroke-width="2.2" stroke-dasharray="3.4 2.6" stroke-linejoin="round"${spin}/>`
+      : `<circle r="6.6" fill="none" stroke="${tint}" stroke-width="2.2" stroke-dasharray="3.4 2.6"/>`
+    : points
+      ? `<path d="${ARROW}" fill="${tint}" stroke="var(--gt-ground)" stroke-width="1.7" stroke-linejoin="round"${spin}/>`
+      : `<circle r="6.8" fill="${tint}" stroke="var(--gt-ground)" stroke-width="1.7"/>`;
 
   /*
     The trip number, in a box beside the marker, for the one vehicle being
@@ -1367,31 +1605,11 @@ function updateMarkerEl(
     : '';
 
   el.innerHTML = `
-    <span class="gt-marker-icon" style="position:relative;display:grid;place-items:center;width:20px;height:20px;border-radius:999px;background:${tint};color:${glyphInk};flex:none">
-      <svg class="gt-marker-glyph" viewBox="0 0 20 20" width="13" height="13" fill="none" aria-hidden>${icon}</svg>
-      ${arrow}
+    <span class="gt-marker-icon" style="position:relative;display:grid;place-items:center;width:24px;height:24px;flex:none">
+      <svg viewBox="-12 -12 24 24" width="24" height="24" aria-hidden>${body}</svg>
       ${code}
-    </span>
-    <span class="gt-marker-label" style="display:flex;flex-direction:column;gap:1px;align-items:flex-start">
-      <span>${
-        mine
-          ? `<span style="color:#0a7a45;font-weight:800">YOUR TRIP</span> · ${escapeHtml(
-              vehicle.routeName ?? vehicle.serviceName ?? 'GO',
-            )}`
-          : escapeHtml(vehicle.routeName ?? vehicle.serviceName ?? 'GO')
-      }</span>
-      <span style="font-weight:500;color:var(--fg-muted)">${escapeHtml(
-        vehicle.destination ?? '',
-      )}</span>
-      ${late ? `<span style="font-weight:700;color:var(--color-warn-500)">+${delayMin} min late</span>` : ''}
-      ${
-        stale
-          ? `<span style="font-weight:700;color:var(--color-warn-500)">last seen ${escapeHtml(
-              formatAge(vehicle.updatedAt),
-            )}</span>`
-          : ''
-      }
     </span>`;
+
   el.setAttribute(
     'aria-label',
     `${vehicle.vehicleType === 'bus' ? 'GO Bus' : 'GO Train'} ${vehicle.routeName ?? ''} to ${
