@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { LineDiagram } from './LineDiagram';
 import { LineAlertToggle } from '@/components/routes/LineAlertToggle';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
-import { ModeIcon, Pill, RouteBadge, Segmented, StarButton } from '@/components/ui/primitives';
+import { ModeIcon, Pill, RouteBadge, Segmented, Skeleton, StarButton } from '@/components/ui/primitives';
 import { useFavorites } from '@/lib/client/favorites';
 import { useLiveVehicles } from '@/lib/client/useLiveVehicles';
 import type { LiveVehicle, TransitRoute } from '@/lib/transit/types';
@@ -78,7 +78,15 @@ export function RouteScreen({
           <LiveIndicator freshness={freshness} updatedAt={meta?.updatedAt ?? null} compact />
         </div>
 
-        {live.length === 0 ? (
+        {!vehicles && freshness === 'checking' ? (
+          // Not "nothing is reporting": nobody has been asked yet. And room for
+          // a usual few, so the diagram below is not pushed down as they land.
+          <div className="space-y-2" aria-hidden>
+            {[0, 1, 2].map((i) => (
+              <Skeleton key={i} className="h-[70px] rounded-2xl" />
+            ))}
+          </div>
+        ) : live.length === 0 ? (
           <p className="rounded-2xl border border-dashed px-4 py-4 text-center text-small text-muted hairline">
             {route.type === 'bus'
               ? 'No buses on this route are reporting a position right now.'
