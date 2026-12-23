@@ -409,16 +409,17 @@ Rider arms an alert
 
 External scheduler, every 60s
    └─► GET /api/push/tick?key=…
-        ├─ list watches, expire anything 10 min past its time
+        ├─ list watches
         ├─ platform watches: one board fetch per distinct stop
         ├─ arrival watches:  one trip fetch per distinct trip
-        ├─ fire via web-push (VAPID) where the condition is met
+        ├─ send, keep waiting or let go, as lib/transit/watchRules.ts decides
+        ├─ fire via web-push (VAPID)
         └─ record the run (time, duration, counts, error)
 
 Service worker 'push' ──► showNotification ──► 'notificationclick' ──► deep link
 ```
 
-**Watch kinds.** `platform` — GO withholds a platform until a few minutes before departure, exactly when nobody is watching a screen. `arrival` — a stop marked on a journey, firing on *approach* where possible, because a notification as the doors open is too late to be useful.
+**Watch kinds.** `platform` — GO withholds a platform until a few minutes before departure, exactly when nobody is watching a screen. It also says so if the train is cancelled instead. `arrival` — a stop marked on a journey, firing about four minutes out, because a notification as the doors open is too late to be useful and "next stop" alone can mean an hour away. Both wait for a late vehicle for as long as GO still shows it. With no live position, an arrival alert falls back to the timetable and says that it has.
 
 **Wording.** iOS notifications are plain system text: no colour, no fonts. The only emphasis available is the bold title, capitals and an emoji to carry colour — so the platform gets all three and nothing else competes:
 

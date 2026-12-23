@@ -235,7 +235,7 @@ function StopAlertBar({
         </p>
       ) : null}
 
-      {permission === 'granted' ? (
+      {permission === 'granted' && pageOnlyCount === 0 ? (
         <p className="mt-2 text-tiny text-muted">
           These arrive even with the app closed and the phone locked. Add GO Tracker to your Home
           Screen if you have not already — on iPhone that is what allows notifications at all.

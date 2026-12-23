@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { armAlerts, clearAlertsForTrips, type StopAlert } from './stopAlerts';
+import { ensureSubscription } from './pushWatch';
 import type { Journey, TripDetail } from '@/lib/transit/types';
 
 /**
@@ -172,6 +173,10 @@ export function useActiveTrip() {
     async (journey: Journey, destinationId: string, destinationName: string) => {
       const legs = legsFromJourney(journey, destinationId, destinationName);
       if (!legs.length) return;
+      // Asked for first, while this is still the tap itself. Safari refuses a
+      // permission request that comes after waiting on anything, and it used to
+      // come after the stops had been fetched, so on an iPhone it never came.
+      const subscribed = ensureSubscription();
       const next: ActiveTrip = {
         id: journey.id,
         legs,
@@ -182,6 +187,7 @@ export function useActiveTrip() {
       };
       write(next);
       setTrip(next);
+      await subscribed;
       await armJourneyAlerts(legs);
     },
     [],

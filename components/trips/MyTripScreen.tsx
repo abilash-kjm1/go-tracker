@@ -273,8 +273,12 @@ export function MyTripScreen() {
       ) : null}
       {stopAlerts.permission === 'granted' ? (
         <p className="mt-3 rounded-2xl border px-4 py-3 text-tiny text-muted hairline bg-[var(--bg-elevated)]">
-          {stopAlerts.armedCount} alert{stopAlerts.armedCount === 1 ? '' : 's'} set on this leg. These
-          reach you with the phone locked, so you can put it away.
+          {stopAlerts.armedCount} alert{stopAlerts.armedCount === 1 ? '' : 's'} set on this leg.{' '}
+          {stopAlerts.pageOnlyCount
+            ? 'Keep GO Tracker open to get them: the server has not accepted them.'
+            : stopAlerts.armedCount
+              ? 'These reach you with the phone locked, so you can put it away.'
+              : 'Tap the bell beside a stop to add one.'}
         </p>
       ) : null}
 

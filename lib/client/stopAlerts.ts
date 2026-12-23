@@ -64,6 +64,36 @@ function markRemote(tripId: string, stopId: string, remote: StopAlert['remote'])
   }
 }
 
+/** Hands an alert to the server, and records honestly whether it took it. */
+function armRemote(alert: StopAlert) {
+  const { tripId, stopId, stopName, tripNumber, departsAt } = alert;
+  // Without these there is nothing for the server to match on.
+  if (!tripNumber || !departsAt) {
+    markRemote(tripId, stopId, 'page-only');
+    return;
+  }
+  void registerWatch('arrival', { stopId, stopName, tripId, tripNumber, departsAt }).then((ok) =>
+    markRemote(tripId, stopId, ok ? 'armed' : 'page-only'),
+  );
+}
+
+/**
+ * Offers the server every alert it does not have yet.
+ *
+ * An alert set before notifications were allowed is turned down, and stayed
+ * turned down: the rider then tapped Allow, was told their alerts would reach
+ * a locked phone, and not one of them had been sent anywhere.
+ */
+function rearmPageOnly() {
+  for (const alert of read()) {
+    if (alert.firedAt || alert.remote === 'armed') continue;
+    if (!alert.tripNumber || !alert.departsAt) continue;
+    if (Date.now() - Date.parse(alert.departsAt) > STALE_MS) continue;
+    markRemote(alert.tripId, alert.stopId, 'pending');
+    armRemote({ ...alert, remote: 'pending' });
+  }
+}
+
 function read(): StopAlert[] {
   try {
     const raw = localStorage.getItem(KEY);
@@ -105,7 +135,10 @@ export function useStopAlerts(tripId: string | undefined) {
     const sync = () => setAlerts(read());
     sync();
     if (typeof Notification === 'undefined') setPermission('unsupported');
-    else setPermission(Notification.permission as PermissionState);
+    else {
+      setPermission(Notification.permission as PermissionState);
+      if (Notification.permission === 'granted') rearmPageOnly();
+    }
     window.addEventListener('gotracker:stop-alerts-changed', sync);
     window.addEventListener('storage', sync);
     return () => {
@@ -127,35 +160,23 @@ export function useStopAlerts(tripId: string | undefined) {
   const toggle = useCallback(
     (stopId: string, stopName: string, service?: { tripNumber?: string; departsAt?: string }) => {
       if (!tripId) return;
-      let armed = false;
-      setAlerts((current) => {
-        const exists = current.some((a) => alertKey(a.tripId, a.stopId) === alertKey(tripId, stopId));
-        armed = !exists;
-        const next = exists
-          ? current.filter((a) => alertKey(a.tripId, a.stopId) !== alertKey(tripId, stopId))
-          : [...current, { tripId, stopId, stopName, remote: 'pending' as const }];
-        write(next);
-        return next;
-      });
+      // Worked out from what is stored, not inside the state update: React may
+      // run that later, and which way the switch went is needed now.
+      const current = read();
+      const key = alertKey(tripId, stopId);
+      const armed = !current.some((a) => alertKey(a.tripId, a.stopId) === key);
+      const alert: StopAlert = { tripId, stopId, stopName, ...service, remote: 'pending' };
+      const next = armed
+        ? [...current, alert]
+        : current.filter((a) => alertKey(a.tripId, a.stopId) !== key);
+      write(next);
+      setAlerts(next);
 
       // The page watches while it is open; the server watches when it is not.
       // Without a trip number there is nothing the server could match on, so
       // the alert simply stays in-page.
-      if (!service?.tripNumber || !service.departsAt) {
-        if (armed) markRemote(tripId, stopId, 'page-only');
-        return;
-      }
-      if (armed) {
-        void registerWatch('arrival', {
-          stopId,
-          stopName,
-          tripId,
-          tripNumber: service.tripNumber,
-          departsAt: service.departsAt,
-        }).then((ok) => markRemote(tripId, stopId, ok ? 'armed' : 'page-only'));
-      } else {
-        void unregisterWatch('arrival', service.tripNumber, stopId);
-      }
+      if (armed) armRemote(alert);
+      else if (service?.tripNumber) void unregisterWatch('arrival', service.tripNumber, stopId);
     },
     [tripId],
   );
@@ -172,11 +193,9 @@ export function useStopAlerts(tripId: string | undefined) {
 
   const clearTrip = useCallback(() => {
     if (!tripId) return;
-    setAlerts((current) => {
-      const next = current.filter((a) => a.tripId !== tripId);
-      write(next);
-      return next;
-    });
+    // The server has to forget them as well, or "Clear" clears only the list.
+    clearAlertsForTrips([tripId]);
+    setAlerts(read());
   }, [tripId]);
 
   const request = useCallback(async () => {
@@ -184,6 +203,7 @@ export function useStopAlerts(tripId: string | undefined) {
     try {
       const result = await Notification.requestPermission();
       setPermission(result as PermissionState);
+      if (result === 'granted') rearmPageOnly();
     } catch {
       // Safari rejects outside a user gesture; the button is the gesture.
     }
@@ -284,6 +304,8 @@ export function useStopAlertWatcher(
         `/trips/${encodeURIComponent(trip.id)}`,
       );
       markFired(alert.tripId, alert.stopId);
+      // Told here, so the phone need not buzz about it again from the server.
+      if (alert.tripNumber) void unregisterWatch('arrival', alert.tripNumber, alert.stopId);
     }
   }, [trip, alerts, markFired]);
 }
@@ -300,19 +322,7 @@ export function armAlerts(newAlerts: StopAlert[]) {
   const merged = [...existing, ...added];
   write(merged);
 
-  for (const alert of added) {
-    if (!alert.tripNumber || !alert.departsAt) {
-      markRemote(alert.tripId, alert.stopId, 'page-only');
-      continue;
-    }
-    void registerWatch('arrival', {
-      stopId: alert.stopId,
-      stopName: alert.stopName,
-      tripId: alert.tripId,
-      tripNumber: alert.tripNumber,
-      departsAt: alert.departsAt,
-    }).then((armed) => markRemote(alert.tripId, alert.stopId, armed ? 'armed' : 'page-only'));
-  }
+  for (const alert of added) armRemote(alert);
 
   return merged;
 }
