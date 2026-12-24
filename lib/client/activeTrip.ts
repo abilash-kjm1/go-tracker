@@ -7,7 +7,7 @@ import { armPlatforms, clearTripPlatforms } from './platformAlert';
 import { serviceName } from '@/lib/transit/platformRules';
 import { formatClock } from '@/lib/transit/time';
 import { legSpan } from './tripProgress';
-import type { Journey, TripDetail } from '@/lib/transit/types';
+import type { Departure, Journey, TripDetail } from '@/lib/transit/types';
 
 /**
  * The journey the rider is on right now. One at a time, kept on this device.
@@ -146,21 +146,53 @@ export const alightService = (leg: TripLeg, isFinalLeg: boolean) => ({
   then: isFinalLeg ? undefined : leg.then,
 });
 
-/** Arms the default alerts for every leg, fetching each leg's stop list. */
-async function armJourneyAlerts(legs: TripLeg[]) {
-  const alerts: StopAlert[] = [];
+/**
+ * The same alert from what the plan already says, with nothing to ask GO.
+ *
+ * Every leg's stop list used to be fetched first, one after another. Tap Start,
+ * put the phone away, and iOS stopped the app part way through: the first stop
+ * had an alert, and the next had none.
+ */
+export function plannedAlert(planned: Departure, leg: TripLeg, isFinalLeg: boolean): StopAlert | null {
+  const { tripNumber, arrivalStopId, arrivalTime } = planned;
+  if (!tripNumber || !arrivalTime || arrivalStopId !== leg.alightStopId) return null;
+  return {
+    tripId: leg.tripId,
+    stopId: leg.alightStopId,
+    stopName: leg.alightStopName,
+    tripNumber,
+    departsAt: arrivalTime,
+    ...alightService(leg, isFinalLeg),
+  };
+}
+
+/** Arms the default alert for every leg. */
+async function armJourneyAlerts(journey: Journey, legs: TripLeg[]) {
+  const ready: StopAlert[] = [];
+  const unsure: Array<() => Promise<void>> = [];
   for (const [i, leg] of legs.entries()) {
-    try {
-      const res = await fetch(`/api/transit/trips/${encodeURIComponent(leg.tripId)}`);
-      if (!res.ok) continue;
-      const body = (await res.json()) as { data: TripDetail };
-      alerts.push(...autoAlertsForLeg(body.data, leg, i === legs.length - 1));
-    } catch {
-      // A leg we cannot read simply gets no automatic alerts; the rider can
-      // still arm them by hand on the trip page.
+    const isFinalLeg = i === legs.length - 1;
+    const planned = journey.legs.find((l) => l.tripId === leg.tripId && l.stopId === leg.boardStopId);
+    const alert = planned && plannedAlert(planned, leg, isFinalLeg);
+    if (alert) {
+      ready.push(alert);
+      continue;
     }
+    // The plan does not name the stop on this very trip, so its own list has to.
+    unsure.push(async () => {
+      try {
+        const res = await fetch(`/api/transit/trips/${encodeURIComponent(leg.tripId)}`);
+        if (!res.ok) return;
+        const body = (await res.json()) as { data: TripDetail };
+        armAlerts(autoAlertsForLeg(body.data, leg, isFinalLeg));
+      } catch {
+        // A leg we cannot read simply gets no automatic alert; the rider can
+        // still set one by hand on the trip page.
+      }
+    });
   }
-  if (alerts.length) armAlerts(alerts);
+  if (ready.length) armAlerts(ready);
+  await Promise.all(unsure.map((ask) => ask()));
 }
 
 export function useActiveTrip() {
@@ -216,7 +248,7 @@ export function useActiveTrip() {
         subscribed,
       );
       await subscribed;
-      await armJourneyAlerts(legs);
+      await armJourneyAlerts(journey, legs);
     },
     [],
   );

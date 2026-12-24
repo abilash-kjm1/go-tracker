@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { notify } from './notify';
-import { registerWatch, unregisterWatch } from './pushWatch';
+import { ADDRESS_CHANGED, registerWatch, unregisterWatch } from './pushWatch';
 import {
   type LastSeen,
   type StopPopupData,
@@ -82,14 +82,19 @@ function amend(tripId: string, stopId: string, change: Partial<StopAlert>) {
 const markRemote = (tripId: string, stopId: string, remote: StopAlert['remote']) =>
   amend(tripId, stopId, { remote });
 
+/** On their way to the server now. A second go would only race the first. */
+const arming = new Set<string>();
+
 /** Hands an alert to the server, and records honestly whether it took it. */
 function armRemote(alert: StopAlert) {
   const { tripId, stopId, stopName, tripNumber, departsAt, role, boardStopId, then } = alert;
+  const key = alertKey(tripId, stopId);
   // Without these there is nothing for the server to match on.
   if (!tripNumber || !departsAt) {
     markRemote(tripId, stopId, 'page-only');
     return;
   }
+  arming.add(key);
   void registerWatch('arrival', {
     stopId,
     stopName,
@@ -99,7 +104,11 @@ function armRemote(alert: StopAlert) {
     role,
     boardStopId,
     then,
-  }).then((outcome) => markRemote(tripId, stopId, outcome === 'kept' ? 'armed' : 'page-only'));
+    soon: Boolean(alert.soonAt) || undefined,
+  }).then((outcome) => {
+    arming.delete(key);
+    markRemote(tripId, stopId, outcome === 'kept' ? 'armed' : 'page-only');
+  });
 }
 
 /**
@@ -108,14 +117,19 @@ function armRemote(alert: StopAlert) {
  * An alert set before notifications were allowed is turned down, and stayed
  * turned down: the rider then tapped Allow, was told their alerts would reach
  * a locked phone, and not one of them had been sent anywhere.
+ *
+ * Tried again for as long as the app is open as well: one bad moment on the
+ * platform used to be the last try there was. `all` is for a new push address,
+ * when even the ones the server took are waiting to be sent to the old one.
  */
-function rearmPageOnly() {
+function rearm(all = false) {
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   for (const alert of read()) {
-    if (alert.firedAt || alert.remote === 'armed') continue;
+    if (alert.firedAt || (alert.remote === 'armed' && !all)) continue;
+    if (arming.has(alertKey(alert.tripId, alert.stopId))) continue;
     if (!alert.tripNumber || !alert.departsAt) continue;
     if (Date.now() - Date.parse(alert.departsAt) > STALE_MS) continue;
-    markRemote(alert.tripId, alert.stopId, 'pending');
-    armRemote({ ...alert, remote: 'pending' });
+    armRemote(alert);
   }
 }
 
@@ -165,7 +179,7 @@ export function useStopAlerts(tripId: string | undefined) {
     if (typeof Notification === 'undefined') setPermission('unsupported');
     else {
       setPermission(Notification.permission as PermissionState);
-      if (Notification.permission === 'granted') rearmPageOnly();
+      rearm();
     }
     window.addEventListener(CHANGED, sync);
     window.addEventListener('storage', sync);
@@ -221,7 +235,7 @@ export function useStopAlerts(tripId: string | undefined) {
     try {
       const result = await Notification.requestPermission();
       setPermission(result as PermissionState);
-      if (result === 'granted') rearmPageOnly();
+      if (result === 'granted') rearm();
     } catch {
       // Safari rejects outside a user gesture; the button is the gesture.
     }
@@ -253,6 +267,8 @@ const announce = (news: StopPopupData) =>
     replaces: replacesTag(news),
     icon: news.step === 'soon' ? '/icons/stop-soon.png' : '/icons/stop-now.png',
     url: news.url,
+    // Coming back to the app is not a reason to hear it a second time.
+    once: true,
   });
 
 const EVERY_MS = 20_000;
@@ -329,16 +345,27 @@ export function watchStops(show: (news: StopPopupData) => void): () => void {
     event.ports[0]?.postMessage(known ? 'known' : 'shown');
   };
 
-  const timer = setInterval(look, EVERY_MS);
+  const check = () => {
+    if (document.visibilityState === 'visible') rearm();
+    void look();
+  };
+  const onNewAddress = () => rearm(true);
+
+  rearm();
+  const timer = setInterval(check, EVERY_MS);
   const soon = setTimeout(look, 2000);
-  document.addEventListener('visibilitychange', look);
+  document.addEventListener('visibilitychange', check);
+  window.addEventListener('online', check);
+  window.addEventListener(ADDRESS_CHANGED, onNewAddress);
   navigator.serviceWorker?.addEventListener('message', onPush);
   navigator.serviceWorker?.startMessages?.();
   return () => {
     stopped = true;
     clearInterval(timer);
     clearTimeout(soon);
-    document.removeEventListener('visibilitychange', look);
+    document.removeEventListener('visibilitychange', check);
+    window.removeEventListener('online', check);
+    window.removeEventListener(ADDRESS_CHANGED, onNewAddress);
     navigator.serviceWorker?.removeEventListener('message', onPush);
   };
 }

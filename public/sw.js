@@ -225,16 +225,38 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-/* A platform alert, pushed from the server while the app is closed. */
+/* An alert, pushed from the server while the app is closed. */
 self.addEventListener('push', (event) => {
+  /*
+   * Two kinds arrive here. A finished notification, which iOS will put up by
+   * itself whatever happens in this file, comes as `event.notification` with
+   * nothing in `event.data`. Anywhere that does not know that kind, the same
+   * message is just data. See lib/transit/pushMessage.ts.
+   */
+  if (!event.data && event.notification) {
+    event.waitUntil(improve(event.notification.data || {}));
+    return;
+  }
   let data = {};
   try {
     data = event.data ? event.data.json() : {};
+    if (data.web_push && data.notification) data = data.notification.data || data.notification;
   } catch (err) {
     data = { title: 'GO Tracker', body: event.data ? event.data.text() : '' };
   }
   event.waitUntil(announce(data));
 });
+
+/*
+ * iOS is holding the finished notification and shows it when this is done, so
+ * the best thing to do is very little, quickly. Only somebody looking at the
+ * app who has had this already needs it changed, into one that makes no sound.
+ */
+async function improve(data) {
+  const answer = await tellPage(data.popup);
+  if (isQuiet(answer, data)) await show(data, true).catch(() => undefined);
+  if (data.replaces) await putAway(data.replaces);
+}
 
 /*
  * With the app open in front of somebody, the news also goes up on the app
@@ -247,25 +269,38 @@ self.addEventListener('push', (event) => {
  * and whenever the page does not answer, it is an ordinary notification.
  */
 async function announce(data) {
-  const answer = data.popup ? await tellPage(data.popup) : '';
-  const quiet = answer === 'known' || (answer === 'shown' && !data.loud);
-  const tag = data.tag || 'gotracker';
-  await self.registration.showNotification(data.title || 'GO Tracker', {
+  const quiet = isQuiet(await tellPage(data.popup), data);
+  await show(data, quiet);
+  // "5 min to Burlington" has nothing to add once it is the next stop.
+  if (data.replaces) await putAway(data.replaces);
+  if (quiet) await putAway(data.tag || 'gotracker');
+}
+
+const isQuiet = (answer, data) => answer === 'known' || (answer === 'shown' && !data.loud);
+
+function show(data, quiet) {
+  return self.registration.showNotification(data.title || 'GO Tracker', {
     body: data.body || '',
-    tag,
+    tag: data.tag || 'gotracker',
     icon: data.icon || '/icons/icon-192.png?v=2',
     badge: '/icons/icon-192.png?v=2',
     data: { url: data.url || '/' },
     // A silent notification may not also vibrate; asking for both is an error.
     ...(quiet ? { silent: true } : { renotify: true, vibrate: [220, 120, 220] }),
   });
-  // "5 min to Burlington" has nothing to add once it is the next stop.
-  if (data.replaces) await putAway(data.replaces);
-  if (quiet) await putAway(tag);
 }
 
+/*
+ * Tidying up, which must never fail the push it follows. Safari counts a push
+ * whose handler ends in an error as one that showed nothing, though it is on
+ * the screen, and takes the subscription away after a few of those.
+ */
 async function putAway(tag) {
-  for (const shown of await self.registration.getNotifications({ tag })) shown.close();
+  try {
+    for (const shown of await self.registration.getNotifications({ tag })) shown.close();
+  } catch {
+    // Left in the tray, which does no harm.
+  }
 }
 
 /**
@@ -273,7 +308,10 @@ async function putAway(tag) {
  * 'known' when it had already told them, and nothing when nobody answers.
  */
 async function tellPage(popup) {
-  const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  if (!popup) return '';
+  const pages = await self.clients
+    .matchAll({ type: 'window', includeUncontrolled: true })
+    .catch(() => []);
   const visible = pages.filter((page) => page.visibilityState === 'visible');
   const page = visible.find((p) => p.focused) || visible[0];
   if (!page) return '';
@@ -285,6 +323,10 @@ async function tellPage(popup) {
       resolve(reply.data);
     };
     const type = popup.kind === 'stop' ? 'gotracker:stop' : 'gotracker:platform';
-    page.postMessage({ type, popup }, [channel.port2]);
+    try {
+      page.postMessage({ type, popup }, [channel.port2]);
+    } catch {
+      resolve('');
+    }
   });
 }

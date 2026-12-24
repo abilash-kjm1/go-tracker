@@ -11,10 +11,13 @@ export async function notify(n: {
   icon?: string;
   /** The tag of the one this makes out of date. */
   replaces?: string;
+  /** Not to be said again if it is already in the tray, as when a push got here first. */
+  once?: boolean;
 }) {
   if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
   try {
     const registration = await navigator.serviceWorker?.getRegistration();
+    if (n.once && (await registration?.getNotifications({ tag: n.tag }))?.length) return;
     await registration?.showNotification(n.title, {
       body: n.body,
       tag: n.tag,

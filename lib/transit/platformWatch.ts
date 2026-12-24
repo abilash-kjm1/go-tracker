@@ -27,7 +27,8 @@ import {
 } from './stopRules';
 import { type WatchKind, watchKey } from './watchRules';
 import { durable, list, put, readOne, remove, writeOne } from '../server/store';
-import { deviceId, dropDevice } from './pushDevice';
+import { deviceId, dropDevice, getDevice, recordPush } from './pushDevice';
+import { pushBody, stopTtl } from './pushMessage';
 import {
   decideLine,
   lineMessage,
@@ -345,8 +346,7 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
       loud: true,
       icon: action.step === 'soon' ? '/icons/stop-soon.png' : '/icons/stop-now.png',
       popup: news,
-      // "Get off next" ten minutes late is worse than nothing at all.
-    }, 150);
+    }, stopTtl(news.step, news.dueAt, now));
 
     if (sent === 'sent' && action.step === 'soon') {
       result.notified += 1;
@@ -553,13 +553,17 @@ async function sendPush(
   ttl = 600,
 ): Promise<SendOutcome> {
   if (!pushConfigured()) return 'failed';
+  const id = deviceId(subscription.endpoint);
+  const record = (accepted: boolean, status?: number) =>
+    recordPush(id, { at: Date.now(), title: payload.title, accepted, status });
   try {
+    const device = await getDevice(id);
     // Here and nowhere else. It used to be done once a tick, on the path taken
     // when a platform or a stop was being waited for, so on a fresh instance
     // with nothing else pending a line alert was refused for want of a
     // signature, every minute, without a word.
     configureWebPush();
-    await webpush.sendNotification(subscription, JSON.stringify(payload), {
+    const reply = await webpush.sendNotification(subscription, pushBody(payload, device?.app), {
       TTL: ttl,
       // Without this, a push service is free to hold the notification until
       // the phone next wakes on its own — which is how alerts end up arriving
@@ -567,10 +571,14 @@ async function sendPush(
       // A platform number has a useful life of minutes, so it goes now.
       urgency: 'high',
     });
+    // Whatever becomes of the note, it has gone, and must not go twice.
+    await record(true, reply?.statusCode);
     return 'sent';
   } catch (err) {
     const status = (err as { statusCode?: number } | null)?.statusCode;
+    // The caller forgets a phone that has gone, and this record with it.
     if (status === 404 || status === 410) return 'gone';
+    await record(false, status);
     return 'failed';
   }
 }

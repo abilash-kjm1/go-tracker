@@ -151,6 +151,20 @@ export function NotificationSettings() {
             </span>
           </p>
 
+          {/* For "nothing arrived": whether it was ever sent, and when. */}
+          {link?.last ? (
+            <p className="px-1 text-tiny text-faint">
+              Last alert {link.last.accepted ? 'sent' : 'could not be sent'} to this {device}:{' '}
+              {link.last.title.replace(/^[^\p{L}\p{N}]+/u, '')},{' '}
+              {new Intl.DateTimeFormat('en-CA', {
+                timeZone: 'America/Toronto',
+                weekday: 'short',
+                hour: 'numeric',
+                minute: '2-digit',
+              }).format(link.last.at)}
+            </p>
+          ) : null}
+
           {link && !link.linked ? (
             <button
               type="button"

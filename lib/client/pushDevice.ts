@@ -14,6 +14,8 @@
  * notifications arrive with the app shut, and it is what this file does.
  */
 
+import { ADDRESS_CHANGED } from './pushWatch';
+
 const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? '';
 
 /** What was last sent to the server, so the same thing is not sent again. */
@@ -30,18 +32,25 @@ const SEEN_KEY = 'gotracker:push-device:v1';
  */
 const REREGISTER_AFTER_MS = 12 * 60 * 60 * 1000;
 
-function lastRegistered(): { endpoint: string; at: number } | null {
+interface Registered {
+  endpoint: string;
+  at: number;
+  /** What the server was told about the kind of message this phone can take. */
+  app?: string;
+}
+
+function lastRegistered(): Registered | null {
   try {
     const raw = localStorage.getItem(SEEN_KEY);
-    return raw ? (JSON.parse(raw) as { endpoint: string; at: number }) : null;
+    return raw ? (JSON.parse(raw) as Registered) : null;
   } catch {
     return null;
   }
 }
 
-function rememberRegistered(endpoint: string) {
+function rememberRegistered(endpoint: string, app?: string) {
   try {
-    localStorage.setItem(SEEN_KEY, JSON.stringify({ endpoint, at: Date.now() }));
+    localStorage.setItem(SEEN_KEY, JSON.stringify({ endpoint, at: Date.now(), app } satisfies Registered));
   } catch {
     // Private mode, or storage full. The only cost is registering again.
   }
@@ -125,23 +134,48 @@ function keyBytes(base64: string): Uint8Array<ArrayBuffer> {
   return out;
 }
 
+/**
+ * The app's address, once this build's worker is the one in charge.
+ *
+ * It tells the server that finished notifications may be sent, which iOS will
+ * show even if the worker never runs. An older worker would make a blank of
+ * one, so nothing is said until it has been replaced. See pushMessage.ts.
+ */
+async function readyApp(): Promise<string | undefined> {
+  const build = process.env.NEXT_PUBLIC_BUILD_ID;
+  const registration = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+  const script = registration?.active?.scriptURL;
+  if (!build || !script) return undefined;
+  return new URL(script).searchParams.get('v') === build ? window.location.origin : undefined;
+}
+
+const subscribe = (registration: ServiceWorkerRegistration) =>
+  registration.pushManager.subscribe({
+    userVisibleOnly: true,
+    applicationServerKey: keyBytes(publicKey),
+  });
+
 async function register(subscription: PushSubscription): Promise<boolean> {
   const json = subscription.toJSON();
   if (!json.endpoint || !json.keys?.p256dh || !json.keys?.auth) return false;
+  const before = lastRegistered()?.endpoint;
   try {
+    const app = await readyApp();
     const response = await fetch('/api/push/device', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         subscription: { endpoint: json.endpoint, keys: json.keys },
         label: deviceLabel(),
+        app,
       }),
     });
     if (!response.ok) return false;
     const body = (await response.json().catch(() => null)) as {
       data?: { durable?: boolean };
     } | null;
-    rememberRegistered(json.endpoint);
+    rememberRegistered(json.endpoint, app);
+    if (before && before !== json.endpoint) window.dispatchEvent(new Event(ADDRESS_CHANGED));
     return body?.data?.durable !== false;
   } catch {
     return false;
@@ -161,14 +195,20 @@ export async function refreshDevice(force = false): Promise<PushState> {
   if (support !== 'off') return support;
   try {
     const registration = await swReady(5000);
-    const subscription = await registration.pushManager.getSubscription();
-    if (!subscription || Notification.permission !== 'granted') return 'off';
+    if (Notification.permission !== 'granted') return 'off';
+    const seen = lastRegistered();
+    let subscription = await registration.pushManager.getSubscription();
+    // iOS can take the address away without a word, and the app would then sit
+    // here allowed, set, and unreachable. Anybody who turned notifications off
+    // themself has no record, and is left alone.
+    if (!subscription && seen) subscription = await subscribe(registration).catch(() => null);
+    if (!subscription) return 'off';
 
     // A changed address goes up at once — that is the whole point. An
     // unchanged one is left alone until it is a few hours old, so returning
     // to the app forty times in a day costs forty nothings.
-    const seen = lastRegistered();
-    const changed = seen?.endpoint !== subscription.endpoint;
+    const app = await readyApp();
+    const changed = seen?.endpoint !== subscription.endpoint || Boolean(app && seen.app !== app);
     const old = !seen || Date.now() - seen.at > REREGISTER_AFTER_MS;
     if (force || changed || old) await register(subscription);
 
@@ -213,17 +253,13 @@ export async function enablePush(): Promise<EnableResult> {
     const registration = await swReady();
     let subscription = await registration.pushManager.getSubscription();
     if (!subscription) {
-      const options: PushSubscriptionOptionsInit = {
-        userVisibleOnly: true,
-        applicationServerKey: keyBytes(publicKey),
-      };
       try {
-        subscription = await registration.pushManager.subscribe(options);
+        subscription = await subscribe(registration);
       } catch {
         // Left over from a different signing key: clear it and start again.
         const stale = await registration.pushManager.getSubscription();
         if (stale) await stale.unsubscribe();
-        subscription = await registration.pushManager.subscribe(options);
+        subscription = await subscribe(registration);
       }
     }
     const durable = await register(subscription);
@@ -238,6 +274,11 @@ export async function enablePush(): Promise<EnableResult> {
 }
 
 export async function disablePush(): Promise<void> {
+  try {
+    localStorage.removeItem(SEEN_KEY);
+  } catch {
+    // No storage, so there was no record either.
+  }
   try {
     const registration = await swReady(5000);
     const subscription = await registration.pushManager.getSubscription();
@@ -260,6 +301,8 @@ export interface LinkReport {
   durable: boolean;
   configured: boolean;
   seenAt: string | null;
+  /** The last alert sent here, and whether the push service took it. */
+  last: { at: number; title: string; accepted: boolean } | null;
   /** Set when the check itself could not be made. */
   error?: string;
 }
@@ -274,7 +317,7 @@ export interface LinkReport {
  * and "notifications will arrive".
  */
 export async function checkLinked(): Promise<LinkReport> {
-  const blank: LinkReport = { linked: false, durable: true, configured: true, seenAt: null };
+  const blank: LinkReport = { linked: false, durable: true, configured: true, seenAt: null, last: null };
   try {
     const registration = await swReady(5000);
     const subscription = await registration.pushManager.getSubscription();
@@ -335,9 +378,12 @@ export function watchDeviceRegistration(onState?: (state: PushState) => void): (
     if (!document.hidden) run();
   };
   document.addEventListener('visibilitychange', onVisible);
+  // A new worker taking over is when the better kind of message can be asked for.
+  navigator.serviceWorker?.addEventListener('controllerchange', run);
   return () => {
     stopped = true;
     document.removeEventListener('visibilitychange', onVisible);
+    navigator.serviceWorker?.removeEventListener('controllerchange', run);
   };
 }
 

@@ -28,6 +28,8 @@ const bodySchema = z.object({
   /** For a stop: where they get on, and what they change to. */
   boardStopId: z.string().min(1).max(40).optional(),
   then: z.string().min(1).max(80).optional(),
+  /** For a stop being set again: the five-minute word has been said already. */
+  soon: z.boolean().optional(),
 });
 
 /** Ask to be told this trip's platform at this stop, and of any change to it. */
@@ -37,13 +39,13 @@ export async function POST(request: Request) {
   try {
     if (!pushConfigured()) return fail('Push notifications are not configured on this server', 503);
 
-    const { platform, ...body } = bodySchema.parse(await request.json());
+    const { platform, soon, ...body } = bodySchema.parse(await request.json());
     const subscription = cleanSubscription(body.subscription);
     if (!subscription) return fail('That is not a usable push subscription', 400);
 
     const now = Date.now();
     const told = platform && body.kind === 'platform' ? { platform, at: now } : undefined;
-    await addWatch({ ...body, subscription, told, createdAt: now });
+    await addWatch({ ...body, subscription, told, soonAt: soon ? now : undefined, createdAt: now });
 
     // Arming an alert is also this phone saying it wants to hear from the app,
     // so the device is registered at the same time. It then stays reachable

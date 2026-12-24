@@ -11,6 +11,9 @@
 
 const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY ?? '';
 
+/** Fired when this phone has a new push address, so what was set under the old one is lost. */
+export const ADDRESS_CHANGED = 'gotracker:push-address';
+
 export function pushSupported(): boolean {
   return (
     typeof window !== 'undefined' &&
@@ -69,6 +72,8 @@ export interface WatchTarget {
   role?: 'alight' | 'change' | 'mark';
   boardStopId?: string;
   then?: string;
+  /** For a stop being set again: "five minutes" has been said already. */
+  soon?: boolean;
 }
 
 /**
@@ -89,6 +94,9 @@ export async function registerWatch(
     const response = await fetch('/api/push/watch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      // Sent even if the app is left the moment after, as it is by somebody
+      // who taps Start and puts the phone away.
+      keepalive: true,
       body: JSON.stringify({ kind, subscription: subscription.toJSON(), ...target }),
     });
     if (!response.ok) return 'refused';

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { autoAlertsForLeg } from '@/lib/client/activeTrip';
-import type { TripDetail } from '@/lib/transit/types';
+import { autoAlertsForLeg, plannedAlert } from '@/lib/client/activeTrip';
+import type { Departure, TripDetail } from '@/lib/transit/types';
 
 /**
  * Which stops a journey arms by itself, and — the point of these — which it
@@ -61,5 +61,37 @@ describe('autoAlertsForLeg', () => {
     const [first] = autoAlertsForLeg(trip(line), leg('UN', 'OA'), true);
     expect(first.tripNumber).toBe('1639');
     expect(first.departsAt).toBeTruthy();
+  });
+});
+
+// Starting a trip and putting the phone straight away left the later stops
+// without an alert, because each was waiting on an answer from GO.
+describe('plannedAlert', () => {
+  const planned = {
+    tripId: 'trip-1',
+    tripNumber: '1639',
+    stopId: 'UN',
+    arrivalStopId: 'OA',
+    arrivalTime: '2026-10-18T09:00:00.000Z',
+  } as Departure;
+
+  it('has all the server needs from the plan alone', () => {
+    expect(plannedAlert(planned, leg('UN', 'OA'), true)).toEqual({
+      tripId: 'trip-1',
+      stopId: 'OA',
+      stopName: 'OA',
+      tripNumber: '1639',
+      departsAt: '2026-10-18T09:00:00.000Z',
+      role: 'alight',
+      boardStopId: 'UN',
+      then: undefined,
+    });
+  });
+
+  it('will not guess', () => {
+    expect(plannedAlert({ ...planned, tripNumber: undefined }, leg('UN', 'OA'), true)).toBeNull();
+    expect(plannedAlert({ ...planned, arrivalTime: undefined }, leg('UN', 'OA'), true)).toBeNull();
+    // Named only by where the next leg leaves from, which this trip may not call at.
+    expect(plannedAlert({ ...planned, arrivalStopId: undefined }, leg('UN', 'OA'), true)).toBeNull();
   });
 });

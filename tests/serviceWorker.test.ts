@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { pushBody } from '@/lib/transit/pushMessage';
 import { html, js, json, loadServiceWorker, ORIGIN } from './stubs/serviceWorker';
 
 /*
@@ -310,6 +311,55 @@ describe('a platform change', () => {
       await sw.push(last);
       expect(sw.notifications.map((n) => n.open)).toEqual([false, true]);
     });
+  });
+
+  // iOS wakes the worker for each push and shows nothing if it does not manage.
+  describe('sent finished, to an iPhone', () => {
+    const soon = {
+      title: '🟡 5 MIN TO BURLINGTON',
+      body: 'Get your things ready.',
+      url: '/my-trip',
+      tag: 'stop-t-BU-soon',
+      loud: true,
+      popup: { kind: 'stop', step: 'soon' },
+    };
+    const last = { ...soon, title: '🔴 GET OFF NEXT: BURLINGTON', tag: 'stop-t-BU-last', replaces: soon.tag };
+
+    it('is up with the app closed, in the server’s own words', async () => {
+      const sw = loadServiceWorker();
+      await sw.pushFinished(pushBody(soon, ORIGIN));
+      await sw.pushFinished(pushBody(last, ORIGIN));
+      expect(sw.notifications).toMatchObject([
+        { title: soon.title, open: false },
+        { title: last.title, options: { body: last.body, navigate: `${ORIGIN}/my-trip` }, open: true },
+      ]);
+    });
+
+    it('is up even when the worker can do nothing at all', async () => {
+      const pages = [page('visible', 'known')];
+      const sw = loadServiceWorker({ broken: 'all', pages });
+      await sw.pushFinished(pushBody(last, ORIGIN));
+      expect(sw.notifications).toMatchObject([{ title: last.title, open: true }]);
+    });
+
+    it('makes no second sound when the app has already said it', async () => {
+      const sw = loadServiceWorker({ pages: [page('visible', 'known')] });
+      await sw.pushFinished(pushBody(last, ORIGIN));
+      expect(sw.notifications).toMatchObject([{ title: last.title, options: { silent: true } }]);
+    });
+
+    it('is read as data by a browser that does not know the kind', async () => {
+      const sw = loadServiceWorker();
+      await sw.push(JSON.parse(pushBody(last, ORIGIN)));
+      expect(sw.notifications).toMatchObject([{ title: last.title, options: { data: { url: '/my-trip' } } }]);
+    });
+  });
+
+  // Safari takes the subscription away after a few pushes that end in an error.
+  it('is not failed by the tidying up after it', async () => {
+    const sw = loadServiceWorker({ broken: 'list' });
+    await sw.push({ title: 'x', body: '', tag: 'a', replaces: 'b' });
+    expect(sw.notifications).toMatchObject([{ title: 'x', open: true }]);
   });
 
   it('leaves every other alert a notification', async () => {

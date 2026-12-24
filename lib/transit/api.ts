@@ -126,17 +126,23 @@ const buckets = new Map<string, { count: number; resetAt: number }>();
 /**
  * Small fixed-window limiter. Enough to stop a single client hammering our
  * routes; the upstream is protected by the cache regardless.
+ *
+ * Counted apart for each thing asked of `/api/push`. There used to be one count
+ * for everything, so a phone that had loaded thirty maps and boards in a minute
+ * was then refused the alert it asked for, by a limit meant for alerts alone.
  */
 export function rateLimit(request: Request, limit = 120, windowMs = 60_000): NextResponse | null {
   const ip =
     request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
     request.headers.get('x-real-ip') ||
     'local';
+  const [, api, area, what] = new URL(request.url).pathname.split('/');
+  const key = [ip, api, area, area === 'push' ? what : ''].join(' ');
   const now = Date.now();
-  const bucket = buckets.get(ip);
+  const bucket = buckets.get(key);
 
   if (!bucket || now > bucket.resetAt) {
-    buckets.set(ip, { count: 1, resetAt: now + windowMs });
+    buckets.set(key, { count: 1, resetAt: now + windowMs });
     return null;
   }
   bucket.count++;

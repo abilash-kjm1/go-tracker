@@ -1,7 +1,8 @@
 import 'server-only';
 
 import { createHash } from 'node:crypto';
-import { durable, list, put, readOne, remove } from '../server/store';
+import { durable, list, put, readOne, remove, writeOne } from '../server/store';
+import { appOrigin } from './pushMessage';
 
 /**
  * A phone that has said yes, remembered independently of anything it is
@@ -39,6 +40,11 @@ export interface DeviceRecord {
   subscription: PushSubscriptionRecord;
   /** "iPhone", "Android", "browser" — only for telling two devices apart. */
   label?: string;
+  /**
+   * The address the app runs at on this phone, given only once its worker can
+   * be sent a finished notification. See pushMessage.ts.
+   */
+  app?: string;
   createdAt: number;
   /** Last time the app re-registered this device, so dead ones can be swept. */
   seenAt: number;
@@ -113,13 +119,15 @@ export function deviceStoreSurvives(): boolean {
 export async function saveDevice(
   subscription: PushSubscriptionRecord,
   label?: string,
+  app?: unknown,
 ): Promise<string> {
   const id = deviceId(subscription.endpoint);
   const existing = await readOne<DeviceRecord>(`${SET}:${id}`).catch(() => null);
   const now = Date.now();
   await put(SET, id, {
     subscription,
-    label: label?.slice(0, 40),
+    label: label?.slice(0, 40) ?? existing?.label,
+    app: appOrigin(app) ?? existing?.app,
     createdAt: existing?.createdAt ?? now,
     seenAt: now,
   } satisfies DeviceRecord);
@@ -132,6 +140,32 @@ export async function getDevice(id: string): Promise<DeviceRecord | null> {
 
 export async function dropDevice(id: string): Promise<void> {
   await remove(SET, id);
+  await remove(LAST, id);
+}
+
+const LAST = 'push-last';
+
+/**
+ * The last alert sent to a phone, and what the push service said to it.
+ *
+ * "Nothing arrived" has two halves, the server not sending it and the phone not
+ * showing it, and afterwards there was no way to tell which it had been.
+ */
+export interface LastPush {
+  at: number;
+  title: string;
+  /** False when the push service turned it down. */
+  accepted: boolean;
+  /** Its answer, when it gave one: 201, 410 and so on. */
+  status?: number;
+}
+
+export async function recordPush(id: string, push: LastPush): Promise<void> {
+  await writeOne(`${LAST}:${id}`, push).catch(() => undefined);
+}
+
+export async function lastPush(id: string): Promise<LastPush | null> {
+  return readOne<LastPush>(`${LAST}:${id}`).catch(() => null);
 }
 
 export async function listDevices(): Promise<Array<{ key: string; value: DeviceRecord }>> {

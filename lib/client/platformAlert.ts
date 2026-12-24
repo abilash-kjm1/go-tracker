@@ -12,7 +12,7 @@ import {
 } from '@/lib/transit/platformRules';
 import { formatClock } from '@/lib/transit/time';
 import { notify } from './notify';
-import { pushSupported, registerWatch, unregisterWatch } from './pushWatch';
+import { ADDRESS_CHANGED, pushSupported, registerWatch, unregisterWatch } from './pushWatch';
 
 /**
  * "Tell me my platform, and tell me if it changes."
@@ -222,9 +222,18 @@ export function watchPlatforms(show: (news: PlatformPopupData) => void): () => v
     event.ports[0]?.postMessage(known ? 'known' : 'shown');
   };
 
+  // The server would go on writing to the address this phone used to have.
+  const onNewAddress = () => {
+    for (const { told, ...watch } of read()) {
+      if (Date.parse(watch.departsAt) < Date.now()) continue;
+      void registerWatch('platform', { ...watch, platform: told?.platform });
+    }
+  };
+
   const timer = setInterval(look, EVERY_MS);
   const soon = setTimeout(look, 1500);
   document.addEventListener('visibilitychange', look);
+  window.addEventListener(ADDRESS_CHANGED, onNewAddress);
   navigator.serviceWorker?.addEventListener('message', onPush);
   navigator.serviceWorker?.startMessages?.();
   return () => {
@@ -232,6 +241,7 @@ export function watchPlatforms(show: (news: PlatformPopupData) => void): () => v
     clearInterval(timer);
     clearTimeout(soon);
     document.removeEventListener('visibilitychange', look);
+    window.removeEventListener(ADDRESS_CHANGED, onNewAddress);
     navigator.serviceWorker?.removeEventListener('message', onPush);
   };
 }

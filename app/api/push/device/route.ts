@@ -6,6 +6,7 @@ import {
   deviceStoreSurvives,
   dropDevice,
   getDevice,
+  lastPush,
   saveDevice,
 } from '@/lib/transit/pushDevice';
 import { dropCommutes } from '@/lib/transit/commute';
@@ -18,6 +19,8 @@ const meta = { freshness: 'scheduled', updatedAt: null } as const;
 const registerSchema = z.object({
   subscription: z.unknown(),
   label: z.string().max(40).optional(),
+  /** Given once this phone's worker is ready for finished notifications. */
+  app: z.string().max(200).optional(),
 });
 
 /**
@@ -42,7 +45,7 @@ export async function POST(request: Request) {
     const subscription = cleanSubscription(body.subscription);
     if (!subscription) return fail('That is not a usable push subscription', 400);
 
-    const id = await saveDevice(subscription, body.label);
+    const id = await saveDevice(subscription, body.label, body.app);
 
     return ok(
       envelope(
@@ -78,7 +81,8 @@ export async function GET(request: Request) {
     });
     if (!subscription) return fail('That is not a usable push endpoint', 400);
 
-    const record = await getDevice(deviceId(subscription.endpoint));
+    const id = deviceId(subscription.endpoint);
+    const [record, last] = await Promise.all([getDevice(id), lastPush(id)]);
     return ok(
       envelope(
         {
@@ -86,6 +90,7 @@ export async function GET(request: Request) {
           durable: deviceStoreSurvives(),
           configured: pushConfigured(),
           seenAt: record ? new Date(record.seenAt).toISOString() : null,
+          last: record ? last : null,
         },
         meta,
       ),

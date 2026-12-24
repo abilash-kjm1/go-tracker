@@ -126,6 +126,11 @@ export interface Worker {
   networkLog: string[];
   /** Delivers a push and resolves once sw.js has dealt with it. */
   push(data: unknown): Promise<void>;
+  /**
+   * Delivers a finished notification as iOS 18.4 does: the worker may put up
+   * its own instead, and if it shows nothing or fails, what was sent goes up.
+   */
+  pushFinished(body: string): Promise<void>;
   /** Every notification shown, and whether it is still up. */
   notifications: Array<{ title: string; options: Record<string, unknown>; open: boolean }>;
   claimed: boolean;
@@ -141,6 +146,8 @@ export function loadServiceWorker(options: {
   network?: NetworkHandler;
   caches?: FakeCacheStorage;
   /** Windows the worker can see. */
+  /** What the browser fails at: listing what is up, or that and showing more. */
+  broken?: 'list' | 'all';
   pages?: Array<{ visibilityState: string; postMessage: (data: unknown, ports: MessagePort[]) => void }>;
 } = {}): Worker {
   const build = options.build ?? 'unversioned';
@@ -193,15 +200,18 @@ export function loadServiceWorker(options: {
     },
     registration: {
       showNotification: async (title: string, shown: Record<string, unknown>) => {
+        if (options.broken === 'all') throw new Error('no');
         // The real thing refuses this pair, and a push that shows nothing is
         // how a phone loses its subscription.
         if (shown.silent && shown.vibrate) throw new TypeError('silent and vibrate');
         worker.notifications.push({ title, options: shown, open: true });
       },
-      getNotifications: async ({ tag }: { tag: string }) =>
-        worker.notifications
+      getNotifications: async ({ tag }: { tag: string }) => {
+        if (options.broken) throw new Error('no');
+        return worker.notifications
           .filter((n) => n.open && n.options.tag === tag)
-          .map((n) => ({ close: () => void (n.open = false) })),
+          .map((n) => ({ close: () => void (n.open = false) }));
+      },
     },
   };
 
@@ -233,6 +243,19 @@ export function loadServiceWorker(options: {
     const waits: Promise<unknown>[] = [];
     listeners.get('push')!({ data: { json: () => data }, waitUntil: (p: Promise<unknown>) => waits.push(p) });
     await Promise.all(waits);
+  };
+
+  worker.pushFinished = async (body) => {
+    const { title, ...shown } = JSON.parse(body).notification;
+    const before = worker.notifications.length;
+    const waits: Promise<unknown>[] = [];
+    listeners.get('push')!({
+      data: null,
+      notification: { title, ...shown },
+      waitUntil: (p: Promise<unknown>) => waits.push(p),
+    });
+    await Promise.allSettled(waits);
+    if (worker.notifications.length === before) worker.notifications.push({ title, options: shown, open: true });
   };
 
   worker.request = async (url, init = {}) => {

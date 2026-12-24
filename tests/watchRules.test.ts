@@ -186,6 +186,25 @@ describe('the tick', () => {
     expect(sent).toHaveLength(3);
   });
 
+  it('sends a phone that is ready for it something iOS can show by itself, and notes it', async () => {
+    const { addWatch, runPlatformTick } = await import('@/lib/transit/platformWatch');
+    const { deviceId, lastPush, saveDevice } = await import('@/lib/transit/pushDevice');
+    const subscription = {
+      endpoint: `https://web.push.apple.com/${'Q'.repeat(180)}`,
+      keys: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22) },
+    };
+    await saveDevice(subscription, 'iPhone', 'https://go-tracker.test');
+    // Setting an alert saves the phone again, and must not forget that.
+    await saveDevice(subscription);
+    await addWatch({ subscription, kind: 'arrival', stopId: 'BU', stopName: 'Burlington GO', tripId: 't', tripNumber: '1', role: 'alight', departsAt: at(3), createdAt: NOW });
+    await runPlatformTick(NOW);
+    const title = '🔴 GET OFF NEXT: BURLINGTON';
+    expect(pushes).toMatchObject([
+      { web_push: 8030, notification: { title, navigate: 'https://go-tracker.test/my-trip', data: { loud: true } } },
+    ]);
+    expect(await lastPush(deviceId(subscription.endpoint))).toMatchObject({ title, accepted: true });
+  });
+
   it('says so when a platform is changed, and only then', async () => {
     const { addWatch, dropWatch, listWatches, runPlatformTick } = await import('@/lib/transit/platformWatch');
     const subscription = {
