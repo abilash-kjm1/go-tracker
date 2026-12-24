@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { HomeCommute } from '@/components/commute/HomeCommute';
 import { SearchIcon, SearchOverlay } from '@/components/search/SearchOverlay';
 import { PlannerForm, PlannerResults, useTripPlanner } from '@/components/plan/TripPlanner';
 import { StationSummaryCard } from '@/components/stations/StationSummaryCard';
@@ -136,6 +137,8 @@ export function HomeScreen({ featured = [] }: { featured?: TransitStop[] }) {
         <SearchIcon className="size-[18px] shrink-0 text-[var(--fg-faint)]" />
         Search stations, lines or buses
       </button>
+
+      <HomeCommute />
 
       {/* Departures a rider actually has a stake in, before any network summary. */}
       {ready && favoriteStops.length > 0 ? (

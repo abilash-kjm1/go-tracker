@@ -313,6 +313,15 @@ Accepts a GTFS trip id or a bare trip number.
 - Sorted by departure then arrival, with a per-departure cap so one service cannot fill the list
 - Clear disambiguation when two journeys leave at the same minute
 
+### My commute (`/commute`, and on home)
+
+- Save up to **4** usual trips: stations, days, the departure, and how long before it to be told (15, 30, 45 or 60 minutes)
+- **One message before leaving**: on time, late, cancelled or not running that day, with the next one that is. A second comes only if the first stops being true, and never more than 4 in a day
+- The form lists departures on an *ordinary* day, so a commute saved in a holiday week is not tied to the holiday timetable. The check then follows it up to 10 minutes either way, and says so
+- "On time" is only said when GO is reporting on that trip; otherwise it reads "no delays reported", and "could not check" when the live data is down
+- Works without notifications: the card shows the same answer
+- "My usual trip" on a planner result starts the form with it filled in
+
 ### Active trip (`/my-trip`)
 
 - Start a trip from a planned journey; **one at a time**
@@ -364,6 +373,8 @@ GET /api/transit/journeys                   ?from=&to=  ?at=  ?limit=
 GET /api/transit/search                     ?q=
 GET /api/transit/alerts
 GET /api/transit/calendar
+GET /api/transit/commute                    ?from=&to=&time=HH:MM&days=12345&services=LW,12
+GET /api/transit/commute/options            ?from=&to=&time=HH:MM&days=12345
 ```
 
 Push endpoints (not part of the public data API):
@@ -372,6 +383,8 @@ Push endpoints (not part of the public data API):
 |---|---|
 | `POST /api/push/watch` | Register a platform or arrival watch |
 | `DELETE /api/push/watch` | Drop a watch |
+| `POST /api/push/commutes` | Keep a usual trip to be told about |
+| `DELETE /api/push/commutes` | Forget it |
 | `GET /api/push/tick?key=…` | Secret-gated; called by an external scheduler every minute |
 | `GET /api/push/debug?key=…` | Secret-gated diagnostics; never returns the push subscription itself |
 
@@ -421,6 +434,8 @@ Service worker 'push' ──► showNotification ──► 'notificationclick' �
 
 **Watch kinds.** `platform` — GO withholds a platform until a few minutes before departure, exactly when nobody is watching a screen. It also says so if the train is cancelled instead. `arrival` — a stop marked on a journey, firing about four minutes out, because a notification as the doors open is too late to be useful and "next stop" alone can mean an hour away. Both wait for a late vehicle for as long as GO still shows it. With no live position, an arrival alert falls back to the timetable and says that it has.
 
+**Commutes.** Unlike a watch, a commute stands until it is removed. Its days, time and notice are part of its storage key, so the tick can tell from one listing that none is due and read nothing else. What the rider was last told is kept with it, which is how `lib/transit/commuteRules.ts` knows a correction from a repeat. The phone sends its copy again daily, and whenever the browser renews its push address.
+
 **Wording.** iOS notifications are plain system text: no colour, no fonts. The only emphasis available is the bold title, capitals and an emoji to carry colour — so the platform gets all three and nothing else competes:
 
 ```
@@ -451,6 +466,7 @@ Everything is `localStorage`. There is no account and no server-side profile.
 | `gotracker:active-trip:v1` | The one journey in progress |
 | `gotracker:stop-alerts:v1` | Armed arrival alerts, with `firedAt` so none repeats |
 | `gotracker:platform-watches:v1` | Armed platform alerts |
+| `gotracker:commutes:v1` | Usual trips, and whether the server holds each one |
 | `gotracker:dangle-stops:v1`, `gotracker:dangle:v1` | Signal-dangle configuration |
 | `gotracker:theme` | Light / dark / system |
 
@@ -470,6 +486,7 @@ Cross-tab sync uses `window` events (`gotracker:favorites-changed`, `gotracker:a
 | `useWakeLock(enabled)` | Keeps the screen on |
 | `useStopAlerts()` / `useStopAlertWatcher()` | Arming and in-page firing |
 | `usePlatformAlert(target)` | Platform watch state machine |
+| `useCommutes()` | Saved usual trips, soonest first |
 | `useTheme()` | Theme preference |
 
 ---
@@ -612,7 +629,7 @@ Honest list, for whoever picks this up.
 
 **iOS Live Activities / Dynamic Island are not possible from a PWA.** Web Push on iOS gives notifications and that is the ceiling.
 
-**Not yet built:** delay history ("late 6 of the last 10 weekdays" — arguably the strongest thing a third-party tracker could offer, and the tick already runs every minute so it could record it); line-level alert subscriptions; shareable trip links; live seat occupancy from the discovered SignalR hub; elevator/escalator outages; parking availability; offline departure caching for a favourite stop.
+**Not yet built:** delay history ("late 6 of the last 10 weekdays" — arguably the strongest thing a third-party tracker could offer, and the tick already runs every minute so it could record it); shareable trip links; live seat occupancy from the discovered SignalR hub; elevator/escalator outages; parking availability; offline departure caching for a favourite stop.
 
 ---
 
@@ -621,9 +638,9 @@ Honest list, for whoever picks this up.
 ```
 app/
   page.tsx                   home
-  map/ stations/ routes/ alerts/ favorites/ plan/ my-trip/ trips/ more/ about/ offline/
+  map/ stations/ routes/ alerts/ favorites/ plan/ commute/ my-trip/ trips/ more/ about/ offline/
   api/transit/…              public data API
-  api/push/{watch,tick,debug}
+  api/push/{watch,commutes,lines,device,test,tick,debug}
   layout.tsx  manifest.ts  globals.css
 
 components/
@@ -632,6 +649,7 @@ components/
   stations/     StationsBrowser, StationScreen, StationSummaryCard
   trips/        TripScreen, MyTripScreen, JourneyLine, TripMap, ActiveTripBar
   plan/         TripPlanner, JourneyCard, PlanScreen
+  commute/      CommuteScreen, CommuteForm, CommuteCard, HomeCommute
   map/          LiveMap, MapView, mapStyle
   search/       SearchOverlay
   navigation/   AppShell
@@ -650,6 +668,8 @@ lib/
     journeys.ts         connection search
     platformSource.ts   optional Metrolinx platform enrichment
     platformWatch.ts    server-side watches + tick
+    commuteRules.ts     when a commute is due and what to say (pure)
+    commute.ts          the same against live data
     time.ts  geo.ts  cache.ts  config.ts  api.ts
   client/               React hooks (table above)
   server/store.ts       Upstash-or-memory key-value store

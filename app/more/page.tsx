@@ -8,6 +8,7 @@ import { config } from '@/lib/transit/config';
 export const metadata: Metadata = { title: 'More' };
 
 const LINKS = [
+  { href: '/commute', title: 'My commute', body: 'Your usual trip, and a message before you leave.' },
   { href: '/plan', title: 'Plan a trip', body: 'Trains and buses between any two stops, with changes.' },
   { href: '/routes', title: 'Routes', body: 'Every GO Train line and GO Bus route.' },
   { href: '/alerts', title: 'Alerts', body: 'Delays currently reported in service.' },

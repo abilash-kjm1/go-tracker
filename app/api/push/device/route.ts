@@ -8,6 +8,7 @@ import {
   getDevice,
   saveDevice,
 } from '@/lib/transit/pushDevice';
+import { dropCommutes } from '@/lib/transit/commute';
 import { pushConfigured } from '@/lib/transit/platformWatch';
 
 export const dynamic = 'force-dynamic';
@@ -107,6 +108,7 @@ export async function DELETE(request: Request) {
     if (!subscription) return fail('That is not a usable push endpoint', 400);
 
     await dropDevice(deviceId(subscription.endpoint));
+    await dropCommutes(subscription.endpoint);
     return ok(envelope({ linked: false }, meta));
   } catch (err) {
     return handleError(err);

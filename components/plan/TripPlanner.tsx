@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { JourneyCard } from './JourneyCard';
@@ -7,6 +8,7 @@ import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { EmptyState, ModeIcon, Skeleton } from '@/components/ui/primitives';
 import { useActiveTrip } from '@/lib/client/activeTrip';
 import { useTransit } from '@/lib/client/useTransit';
+import { wallClock } from '@/lib/transit/commuteRules';
 import type { Journey, TransitStop } from '@/lib/transit/types';
 
 const RECENT_KEY = 'gotracker:recent-journeys:v1';
@@ -279,17 +281,25 @@ export function PlannerResults({ planner }: { planner: TripPlannerState }) {
             style={{ animationDelay: `${Math.min(index, 6) * 20}ms` }}
           >
             <JourneyCard journey={journey} tone={index % 2 === 0 ? 'a' : 'b'} />
-            <button
-              type="button"
-              onClick={() => void start(journey, to!.id, to!.name)}
-              className="mt-1.5 flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border text-small font-bold transition-colors hairline bg-[var(--bg-elevated)] hover:bg-[var(--bg-sunken)]"
-            >
-              {active?.id === journey.id ? (
-                <span className="text-[var(--accent-ink)]">Following this trip</span>
-              ) : (
-                <>Start this trip</>
-              )}
-            </button>
+            <div className="mt-1.5 flex gap-1.5">
+              <button
+                type="button"
+                onClick={() => void start(journey, to!.id, to!.name)}
+                className="flex min-h-11 flex-[3] items-center justify-center gap-2 rounded-xl border text-small font-bold transition-colors hairline bg-[var(--bg-elevated)] hover:bg-[var(--bg-sunken)]"
+              >
+                {active?.id === journey.id ? (
+                  <span className="text-[var(--accent-ink)]">Following this trip</span>
+                ) : (
+                  <>Start this trip</>
+                )}
+              </button>
+              <Link
+                href={`/commute?from=${encodeURIComponent(from!.id)}&to=${encodeURIComponent(to!.id)}&time=${wallClock(journey.departureTime)}`}
+                className="flex min-h-11 flex-[2] items-center justify-center rounded-xl border text-small font-semibold text-[var(--accent-ink)] transition-colors hairline bg-[var(--bg-elevated)] hover:bg-[var(--bg-sunken)]"
+              >
+                My usual trip
+              </Link>
+            </div>
           </li>
         ))}
       </ul>
@@ -305,7 +315,7 @@ export function PlannerResults({ planner }: { planner: TripPlannerState }) {
 }
 
 /** Type-ahead stop picker over the full stop list. */
-function StopPicker({
+export function StopPicker({
   label,
   dot,
   edge,

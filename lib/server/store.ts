@@ -84,6 +84,21 @@ export async function list<T>(set: string): Promise<Array<{ key: string; value: 
 }
 
 /**
+ * The keys in a set, without reading what is under them.
+ *
+ * One command however many there are. For records that sit for months and
+ * matter for half an hour a day, whose key says when, reading every value
+ * every minute would be most of what this app asks of a metered store.
+ */
+export async function keysIn(set: string): Promise<string[]> {
+  if (!durable) {
+    const prefix = `${set}:`;
+    return [...memory.keys()].filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length));
+  }
+  return ((await command('smembers', set)) as string[] | null) ?? [];
+}
+
+/**
  * A single value, with no set bookkeeping around it.
  *
  * `put`/`list` keep a Redis set alongside each value so a group can be

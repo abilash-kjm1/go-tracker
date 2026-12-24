@@ -23,6 +23,7 @@ import {
   removeLineWatch,
   saveLineWatch,
 } from './lineWatch';
+import { runCommutes } from './commute';
 import { dropTest, listTests, testExpired, testMessage } from './pushTest';
 
 /**
@@ -179,6 +180,9 @@ export interface TickResult {
   /** Followed lines checked, and how many raised a notification. */
   lines?: number;
   lineNotified?: number;
+  /** Commutes with a trip coming up, and how many raised a notification. */
+  commutes?: number;
+  commuteNotified?: number;
   /** End-to-end tests a rider asked for, and how many were delivered. */
   tests?: number;
   testsSent?: number;
@@ -245,8 +249,6 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
   for (const [tripId, seen] of lastSeen) {
     if (now - seen.at > 60 * 60_000) lastSeen.delete(tripId);
   }
-
-  if (pushConfigured()) configureWebPush();
 
   for (const entry of platformWatches) {
     const { value: watch } = entry;
@@ -362,8 +364,8 @@ function platformView(watch: PlatformWatch, { board, rows }: StopBoards): Platfo
 }
 
 /**
- * The work that is not tied to any one trip: followed lines, and tests a
- * rider has asked the server to send them.
+ * The work that is not tied to any one trip: usual commutes, followed lines,
+ * and tests a rider has asked the server to send them.
  */
 async function runStanding(
   result: TickResult,
@@ -371,6 +373,12 @@ async function runStanding(
   outOfTime: () => boolean,
 ): Promise<void> {
   await deliverTests(result, now);
+  // Ahead of the lines: a commute has a train to catch.
+  try {
+    Object.assign(result, await runCommutes(now, outOfTime, sendPush));
+  } catch {
+    // Nothing is lost: whatever was not said is still due next minute.
+  }
   await runLineAlerts(result, now, outOfTime);
 }
 
@@ -513,6 +521,11 @@ async function sendPush(
 ): Promise<SendOutcome> {
   if (!pushConfigured()) return 'failed';
   try {
+    // Here and nowhere else. It used to be done once a tick, on the path taken
+    // when a platform or a stop was being waited for, so on a fresh instance
+    // with nothing else pending a line alert was refused for want of a
+    // signature, every minute, without a word.
+    configureWebPush();
     await webpush.sendNotification(subscription, JSON.stringify(payload), {
       TTL: 600,
       // Without this, a push service is free to hold the notification until

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect } from 'react';
+import { syncCommutes } from '@/lib/client/commutes';
 import { watchDeviceRegistration } from '@/lib/client/pushDevice';
 
 /**
@@ -39,7 +40,7 @@ export function ServiceWorker() {
 
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production') return;
-    return watchDeviceRegistration();
+    return watchDeviceRegistration(() => void syncCommutes());
   }, []);
 
   return null;

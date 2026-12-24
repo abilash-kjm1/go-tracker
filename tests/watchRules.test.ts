@@ -126,7 +126,9 @@ describe('decidePlatform', () => {
 /** The whole pass, with only GO and the push service stood in for. */
 describe('the tick', () => {
   const sent: string[] = [];
+  let signed = false;
   beforeEach(() => {
+    signed = false;
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     sent.length = 0;
     vi.resetModules();
@@ -135,8 +137,11 @@ describe('the tick', () => {
     for (const name of ['UPSTASH_REDIS_REST_URL', 'KV_REST_API_URL', 'REDIS_REST_URL']) vi.stubEnv(name, '');
     vi.doMock('web-push', () => ({
       default: {
-        setVapidDetails: () => undefined,
-        sendNotification: async (_: unknown, body: string) => void sent.push(JSON.parse(body).title),
+        setVapidDetails: () => void (signed = true),
+        sendNotification: async (_: unknown, body: string) => {
+          if (!signed) throw Object.assign(new Error('unsigned'), { statusCode: 401 });
+          sent.push(JSON.parse(body).title);
+        },
       },
     }));
     vi.doMock('@/lib/transit/gtfs', () => ({
@@ -163,6 +168,17 @@ describe('the tick', () => {
   afterEach(() => {
     vi.useRealTimers();
     vi.unstubAllEnvs();
+  });
+
+  it('can send when nothing but a test is waiting', async () => {
+    const { runPlatformTick } = await import('@/lib/transit/platformWatch');
+    const { queueTest } = await import('@/lib/transit/pushTest');
+    await queueTest({
+      endpoint: `https://web.push.apple.com/${'Q'.repeat(180)}`,
+      keys: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22) },
+    });
+    await runPlatformTick(NOW);
+    expect(sent).toHaveLength(1);
   });
 
   it('delivers every alert a phone set, once each', async () => {

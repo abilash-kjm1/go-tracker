@@ -1,6 +1,9 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
+import { syncCommutes, useCommutes } from '@/lib/client/commutes';
+import { describeDays, shortName } from '@/lib/transit/commuteRules';
 import {
   type FollowedLine,
   type LinkReport,
@@ -36,6 +39,7 @@ export function NotificationSettings() {
   const [link, setLink] = useState<LinkReport | null>(null);
   const [note, setNote] = useState<string | null>(null);
   const [lines, setLines] = useState<FollowedLine[] | null>(null);
+  const { commutes } = useCommutes();
   const device = typeof navigator === 'undefined' ? 'device' : deviceLabel();
 
   const verify = useCallback(async (next: PushState) => {
@@ -66,6 +70,7 @@ export function NotificationSettings() {
     else if (result.state === 'on' && !result.durable) {
       setNote('This server cannot remember the registration, so alerts will not survive.');
     }
+    await syncCommutes();
     await verify(result.state);
     setBusy(false);
   };
@@ -73,6 +78,7 @@ export function NotificationSettings() {
   const turnOff = async () => {
     setBusy(true);
     await disablePush();
+    await syncCommutes();
     setState('off');
     setLink(null);
     setLines(null);
@@ -166,8 +172,8 @@ export function NotificationSettings() {
           {/*
             Everything that can reach this phone from now on, and nothing
             else. Platform alerts die with their train and a trip's alerts end
-            with the trip, so a followed line is the only standing claim on a
-            phone — which makes it the only one that needs a way out here.
+            with the trip, so a commute and a followed line are the only
+            standing claims on a phone, and the two that need a way out here.
           */}
           <div>
             <p className="mb-1.5 text-tiny font-medium text-faint">
@@ -178,6 +184,28 @@ export function NotificationSettings() {
                 <span aria-hidden>·</span>
                 <span>Platforms and stops you ask for. Each ends with that train.</span>
               </li>
+              {commutes
+                .filter((c) => c.held)
+                .map((c) => (
+                  <li
+                    key={c.id}
+                    className="flex min-h-11 items-center gap-2 rounded-xl px-2.5"
+                    style={{ background: 'var(--bg-sunken)' }}
+                  >
+                    <span className="min-w-0 flex-1 truncate text-small">
+                      <span className="font-semibold">
+                        {shortName(c.fromName)} → {shortName(c.toName)}
+                      </span>
+                      <span className="text-muted"> · {describeDays(c.days)}</span>
+                    </span>
+                    <Link
+                      href="/commute"
+                      className="shrink-0 rounded-lg px-2 py-1 text-mini font-semibold text-[var(--fg-muted)]"
+                    >
+                      Change
+                    </Link>
+                  </li>
+                ))}
               {lines === null ? null : lines.length === 0 ? (
                 <li className="flex items-start gap-2 text-small text-muted">
                   <span aria-hidden>·</span>
