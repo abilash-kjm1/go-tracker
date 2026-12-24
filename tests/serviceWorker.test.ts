@@ -235,3 +235,54 @@ describe('service worker: what it leaves alone', () => {
     expect(ORIGIN).toBe('https://go-tracker.test');
   });
 });
+
+/** In the app if it is open, on the lock screen if it is not, and never neither. */
+describe('a platform change', () => {
+  const news = {
+    title: '⚠️ NOW PLATFORM 5, NOT 12',
+    body: 'Union',
+    tag: 'platform-1639-UN',
+    popup: { say: 'changed', platform: 'Platform 5', from: 'Platform 12' },
+  };
+  const got: unknown[] = [];
+  const page = (visibilityState: string, answers = true) => ({
+    visibilityState,
+    postMessage: (data: unknown, [port]: MessagePort[]) => {
+      got.push(data);
+      if (answers) port.postMessage('shown');
+      port.close();
+    },
+  });
+  beforeEach(() => void (got.length = 0));
+
+  it('goes up on the app when it is on screen, and is not left in the tray too', async () => {
+    const sw = loadServiceWorker({ pages: [page('hidden'), page('visible')] });
+    await sw.push(news);
+    expect(got).toEqual([{ type: 'gotracker:platform', popup: news.popup }]);
+    // Shown all the same, or Safari takes the subscription away.
+    expect(sw.notifications).toMatchObject([{ options: { silent: true }, open: false }]);
+  });
+
+  it('is a notification when the app is closed or behind something', async () => {
+    for (const pages of [[], [page('hidden')]]) {
+      const sw = loadServiceWorker({ pages });
+      await sw.push(news);
+      expect(sw.notifications).toMatchObject([{ title: news.title, options: { renotify: true }, open: true }]);
+      expect(sw.notifications[0].options.silent).toBeUndefined();
+    }
+    expect(got).toEqual([]);
+  });
+
+  it('is a notification when the page does not answer', async () => {
+    const sw = loadServiceWorker({ pages: [page('visible', false)] });
+    await sw.push(news);
+    expect(sw.notifications).toMatchObject([{ open: true }]);
+  });
+
+  it('leaves every other alert a notification', async () => {
+    const sw = loadServiceWorker({ pages: [page('visible')] });
+    await sw.push({ title: '🔔 BURLINGTON IS NEXT', body: '', tag: 'arrival' });
+    expect(got).toEqual([]);
+    expect(sw.notifications).toMatchObject([{ open: true }]);
+  });
+});

@@ -125,36 +125,3 @@ export function decideArrival(
   return due - now <= APPROACH_MS / 2 ? { do: 'send', say: 'due' } : { do: 'wait' };
 }
 
-export type PlatformDecision =
-  | { do: 'wait' }
-  | { do: 'expire' }
-  | { do: 'send'; say: 'posted'; platform: string }
-  | { do: 'send'; say: 'cancelled' };
-
-export interface PlatformView {
-  platform?: string;
-  cancelled?: boolean;
-  /** When it is now expected to leave. */
-  leaves?: string;
-}
-
-/**
- * @param view what GO is showing for this trip at this stop, or undefined when
- * it is not listed
- */
-export function decidePlatform(
-  watch: { departsAt: string },
-  view: PlatformView | undefined,
-  now: number,
-): PlatformDecision {
-  // A train that is not coming has no platform to wait for.
-  if (view?.cancelled) return { do: 'send', say: 'cancelled' };
-  if (view?.platform) return { do: 'send', say: 'posted', platform: view.platform };
-
-  const asked = Date.parse(watch.departsAt);
-  if (!Number.isFinite(asked)) return { do: 'wait' };
-  if (now - asked > GIVE_UP_MS) return { do: 'expire' };
-  // While the board still lists it, it has not gone, however late.
-  const leaves = Math.max(asked, Date.parse(view?.leaves ?? '') || 0);
-  return !view && now - leaves > GRACE_MS ? { do: 'expire' } : { do: 'wait' };
-}

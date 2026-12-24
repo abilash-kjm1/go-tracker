@@ -3,14 +3,21 @@ import 'server-only';
 import webpush from 'web-push';
 import { findTrip, getRoute, getStop } from './gtfs';
 import { getProvider } from './provider';
-import { getLiveBoard } from './sources/goTrackerBoards';
-import type { Departure, TripDetail } from './types';
+import {
+  type PlatformNews,
+  type PlatformPopupData,
+  type PlatformTold,
+  TOO_EARLY_MS,
+  decidePlatform,
+  platformTitle,
+  platformTold,
+} from './platformRules';
+import { type StopBoards, loadStopBoards, platformView } from './platformView';
+import type { TripDetail } from './types';
 import {
   type LastSeen,
-  type PlatformView,
   type WatchKind,
   decideArrival,
-  decidePlatform,
   isPlaced,
   watchKey,
 } from './watchRules';
@@ -31,7 +38,9 @@ import { dropTest, listTests, testExpired, testMessage } from './pushTest';
  * the phone is in a pocket.
  *
  * `platform` — GO holds a platform back until a few minutes before departure,
- * which is exactly when nobody is watching a screen.
+ * which is exactly when nobody is watching a screen. Having said it, the watch
+ * stays until the train has gone, because a platform can be changed under
+ * people already standing on it.
  *
  * `arrival` — a stop marked on a journey, so the train reaching it reaches you
  * too. It fires on approach where possible, because a notification as the doors
@@ -115,6 +124,11 @@ export interface PlatformWatch {
   tripNumber: string;
   /** Scheduled time here, so a watch cleans itself up after the train has gone. */
   departsAt: string;
+  /**
+   * The platform this rider was last given, by us or by the screen they set
+   * the alert from. From here on only a different one is news.
+   */
+  told?: PlatformTold;
   createdAt: number;
   /** Delivery attempts that failed for a reason worth retrying. */
   attempts?: number;
@@ -209,7 +223,9 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
   const arrivalWatches = watches.filter((entry) => entry.value.kind === 'arrival');
 
   // One board fetch per stop, however many phones are waiting on it.
-  const stopIds = [...new Set(platformWatches.map((entry) => entry.value.stopId))];
+  // Not for tomorrow's trains: nothing on tonight's board is about them.
+  const near = platformWatches.filter((e) => !(Date.parse(e.value.departsAt) - now > TOO_EARLY_MS));
+  const stopIds = [...new Set(near.map((entry) => entry.value.stopId))];
   result.stops = stopIds.length;
   const provider = await getProvider();
   const boards = new Map<string, StopBoards>();
@@ -219,11 +235,7 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
       break;
     }
     try {
-      const [board, rows] = await Promise.all([
-        getLiveBoard(stopId),
-        provider.getDepartures(stopId, { limit: 120 }).catch(() => []),
-      ]);
-      boards.set(stopId, { board, rows });
+      boards.set(stopId, await loadStopBoards(stopId));
     } catch {
       // A board that will not answer is simply not ready yet.
     }
@@ -264,23 +276,31 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
 
     const where = await stopLabel(watch);
     const service = `${await serviceLabel(watch.tripNumber)} at ${clockAt(watch.departsAt)}`;
-    // A notification is plain system text on iOS: no colour, no fonts. The only
-    // emphasis available is the bold title line, capitals, and an emoji to
-    // carry colour — so the platform gets all three and nothing else competes.
-    const words =
-      action.say === 'cancelled'
-        ? { title: '❌ CANCELLED', body: `${where} · ${service} is not running.` }
-        : {
-            title: `🟢 ${action.platform.replace(/^platforms?\s*/i, 'PLATFORM ').toUpperCase()}`,
-            body: `${where} · ${service}`,
-          };
+    const url = watch.tripId ? `/trips/${encodeURIComponent(watch.tripId)}` : `/stations/${watch.stopId}`;
+    const { do: _, ...news } = action;
     const sent = await sendPush(watch.subscription, {
-      ...words,
-      url: watch.tripId ? `/trips/${encodeURIComponent(watch.tripId)}` : `/stations/${watch.stopId}`,
+      title: platformTitle(news),
+      body: `${where} · ${service}${news.say === 'cancelled' ? ' is not running.' : ''}`,
+      url,
+      // One per train and stop, so the new platform replaces the wrong one.
       tag: `platform-${watch.tripNumber}-${watch.stopId}`,
+      popup: {
+        ...news,
+        where,
+        service,
+        url,
+        tripNumber: watch.tripNumber,
+        tripId: watch.tripId,
+        stopId: watch.stopId,
+      },
     });
 
-    await settleWatch(entry.key, watch, sent, result);
+    if (sent === 'sent' && news.say !== 'cancelled') {
+      result.notified += 1;
+      await keepWatching(entry.key, watch, news, now);
+    } else {
+      await settleWatch(entry.key, watch, sent, result);
+    }
   }
 
   for (const entry of arrivalWatches) {
@@ -334,34 +354,21 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
   return result;
 }
 
+/** Said once; now watch for it being changed. */
+async function keepWatching(
+  key: string,
+  watch: PlatformWatch,
+  news: Exclude<PlatformNews, { say: 'cancelled' }>,
+  now: number,
+): Promise<void> {
+  // The rider may have turned it off while this pass was running. Writing it
+  // back then would leave an alert nobody can see to stop.
+  if (!(await readOne(`${SET}:${key}`))) return;
+  await put(SET, key, { ...watch, attempts: 0, told: platformTold(news.platform, watch.told, now) });
+}
+
 /** When each trip last had a live position. Lost with the instance, and only a help. */
 const lastSeen = new Map<string, LastSeen>();
-
-interface StopBoards {
-  board: Awaited<ReturnType<typeof getLiveBoard>>;
-  rows: Departure[];
-}
-
-/**
- * What a rider looking at this stop would see for this trip.
- *
- * Union's own board lists trains only, so a bus bay there comes from the
- * station page, and an alert that read just the board could never fire for
- * one. A train is taken from the board alone: elsewhere its platform can be
- * GO's plan rather than something it has posted.
- */
-function platformView(watch: PlatformWatch, { board, rows }: StopBoards): PlatformView | undefined {
-  const posted = board.byTrip.get(watch.tripNumber);
-  const row = rows.find((r) =>
-    watch.tripId ? r.tripId === watch.tripId : r.tripNumber === watch.tripNumber,
-  );
-  if (!posted && !row) return undefined;
-  return {
-    platform: posted?.platform ?? (row?.vehicleType === 'bus' ? row.platform : undefined),
-    cancelled: posted?.cancelled || row?.cancelled,
-    leaves: posted?.expectedTime ?? row?.estimatedTime,
-  };
-}
 
 /**
  * The work that is not tied to any one trip: usual commutes, followed lines,
@@ -517,7 +524,7 @@ export type SendOutcome = 'sent' | 'gone' | 'failed';
 
 async function sendPush(
   subscription: PushSubscriptionRecord,
-  payload: { title: string; body: string; url: string; tag: string },
+  payload: { title: string; body: string; url: string; tag: string; popup?: PlatformPopupData },
 ): Promise<SendOutcome> {
   if (!pushConfigured()) return 'failed';
   try {

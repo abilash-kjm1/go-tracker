@@ -46,6 +46,7 @@ const SHELL_URLS = [
   '/stations',
   '/plan',
   '/my-trip',
+  '/commute',
   '/favorites',
   '/offline',
   '/icons/icon.svg',
@@ -232,15 +233,45 @@ self.addEventListener('push', (event) => {
   } catch (err) {
     data = { title: 'GO Tracker', body: event.data ? event.data.text() : '' };
   }
-  event.waitUntil(
-    self.registration.showNotification(data.title || 'GO Tracker', {
-      body: data.body || '',
-      tag: data.tag || 'gotracker',
-      renotify: true,
-      icon: '/icons/icon-192.png?v=2',
-      badge: '/icons/icon-192.png?v=2',
-      vibrate: [220, 120, 220],
-      data: { url: data.url || '/' },
-    }),
-  );
+  event.waitUntil(announce(data));
 });
+
+/*
+ * With the app open in front of somebody, a platform change goes up on the app
+ * itself, and the notification is put away as soon as it has been shown. It is
+ * still shown: Safari cancels the subscription of an app that is sent a push
+ * and shows nothing. Everywhere else, and whenever the page does not answer,
+ * it is an ordinary notification.
+ */
+async function announce(data) {
+  const onScreen = Boolean(data.popup) && (await tellPage(data.popup));
+  const tag = data.tag || 'gotracker';
+  await self.registration.showNotification(data.title || 'GO Tracker', {
+    body: data.body || '',
+    tag,
+    icon: '/icons/icon-192.png?v=2',
+    badge: '/icons/icon-192.png?v=2',
+    data: { url: data.url || '/' },
+    // A silent notification may not also vibrate; asking for both is an error.
+    ...(onScreen ? { silent: true } : { renotify: true, vibrate: [220, 120, 220] }),
+  });
+  if (!onScreen) return;
+  for (const shown of await self.registration.getNotifications({ tag })) shown.close();
+}
+
+/** Hand it to the page in front of the rider. True only once it says it is up. */
+async function tellPage(popup) {
+  const pages = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
+  const visible = pages.filter((page) => page.visibilityState === 'visible');
+  const page = visible.find((p) => p.focused) || visible[0];
+  if (!page) return false;
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = setTimeout(() => resolve(false), 1200);
+    channel.port1.onmessage = () => {
+      clearTimeout(timer);
+      resolve(true);
+    };
+    page.postMessage({ type: 'gotracker:platform', popup }, [channel.port2]);
+  });
+}

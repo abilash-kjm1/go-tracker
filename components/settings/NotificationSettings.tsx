@@ -182,7 +182,7 @@ export function NotificationSettings() {
             <ul className="space-y-1">
               <li className="flex items-start gap-2 text-small text-muted">
                 <span aria-hidden>·</span>
-                <span>Platforms and stops you ask for. Each ends with that train.</span>
+                <span>Platforms you ask for and any change to them, and your stops. Each ends with that train.</span>
               </li>
               {commutes
                 .filter((c) => c.held)

@@ -290,7 +290,7 @@ On a station page, with location granted:
 - Delay state, arrival time, duration
 - **Platform column with three distinct states**: confirmed `PLATFORM 12`; a dashed `EXPECTED 12 / NOT CONFIRMED`; or a board note such as Union's "posted closer to departure"
 - Cancellations rendered distinctly
-- Per-row platform alert button
+- Per-row bell: before a platform is posted, to be told what it is; afterwards, to be told if it changes
 
 ### Trip view (`/trips/[tripId]`)
 
@@ -326,6 +326,7 @@ Accepts a GTFS trip id or a bare trip number.
 
 - Start a trip from a planned journey; **one at a time**
 - A follow bar appears on **every screen** with live progress
+- **Platform changes** watched at every stop the trip boards at
 - **Automatic alerts** armed: two stops before the destination, the stop before, the destination itself, and — on a journey with a change — the stop before the interchange
 - Optional screen Wake Lock
 - Ending the trip clears its local alerts and drops its server watches
@@ -373,6 +374,7 @@ GET /api/transit/journeys                   ?from=&to=  ?at=  ?limit=
 GET /api/transit/search                     ?q=
 GET /api/transit/alerts
 GET /api/transit/calendar
+GET /api/transit/platforms                  ?for=<stop>~<trip number>~<trip id>  (repeat, up to 8)
 GET /api/transit/commute                    ?from=&to=&time=HH:MM&days=12345&services=LW,12
 GET /api/transit/commute/options            ?from=&to=&time=HH:MM&days=12345
 ```
@@ -432,7 +434,9 @@ External scheduler, every 60s
 Service worker 'push' ──► showNotification ──► 'notificationclick' ──► deep link
 ```
 
-**Watch kinds.** `platform` — GO withholds a platform until a few minutes before departure, exactly when nobody is watching a screen. It also says so if the train is cancelled instead. `arrival` — a stop marked on a journey, firing about four minutes out, because a notification as the doors open is too late to be useful and "next stop" alone can mean an hour away. Both wait for a late vehicle for as long as GO still shows it. With no live position, an arrival alert falls back to the timetable and says that it has.
+**Watch kinds.** `platform` — GO withholds a platform until a few minutes before departure, exactly when nobody is watching a screen. It also says so if the train is cancelled instead. The watch then stays until the train has left, and speaks again only if the platform is changed: `lib/transit/platformRules.ts` decides, for the server and the open app alike. `7` becoming `7 & 8` is not a change, and a return to a platform already given up is not believed for five minutes, because a server with an old copy of the board looks exactly like that. `arrival` — a stop marked on a journey, firing about four minutes out, because a notification as the doors open is too late to be useful and "next stop" alone can mean an hour away. Both wait for a late vehicle for as long as GO still shows it. With no live position, an arrival alert falls back to the timetable and says that it has.
+
+**In the app.** With the app on screen, platform news is a pop-up (`components/ui/PlatformPopup.tsx`) that stays until it is answered. The app looks at the boards itself every 30 seconds for anything it is watching, and the service worker hands it whatever the server pushes; whichever is first is shown, once. Closed, hidden or not answering, it is an ordinary notification.
 
 **Commutes.** Unlike a watch, a commute stands until it is removed. Its days, time and notice are part of its storage key, so the tick can tell from one listing that none is due and read nothing else. What the rider was last told is kept with it, which is how `lib/transit/commuteRules.ts` knows a correction from a repeat. The phone sends its copy again daily, and whenever the browser renews its push address.
 
@@ -465,7 +469,7 @@ Everything is `localStorage`. There is no account and no server-side profile.
 | `gotracker:recent-journeys:v1` | Recent from/to pairs |
 | `gotracker:active-trip:v1` | The one journey in progress |
 | `gotracker:stop-alerts:v1` | Armed arrival alerts, with `firedAt` so none repeats |
-| `gotracker:platform-watches:v1` | Armed platform alerts |
+| `gotracker:platform-watches:v2` | Armed platform alerts, and the platform each was last given |
 | `gotracker:commutes:v1` | Usual trips, and whether the server holds each one |
 | `gotracker:dangle-stops:v1`, `gotracker:dangle:v1` | Signal-dangle configuration |
 | `gotracker:theme` | Light / dark / system |
@@ -653,7 +657,7 @@ components/
   map/          LiveMap, MapView, mapStyle
   search/       SearchOverlay
   navigation/   AppShell
-  ui/           primitives, Sheet, SignalDangle, LiveIndicator, ThemePicker, ServiceWorker
+  ui/           primitives, Sheet, SignalDangle, LiveIndicator, ThemePicker, ServiceWorker, PlatformPopup
   vehicles/     VehicleSheet
   settings/     SignalShortcutSettings
 
@@ -666,6 +670,7 @@ lib/
     parsers/            goTrackerParser (legacy XML), goTrackerLiveParser (signage JSON)
     gtfs.ts             reads the snapshot
     journeys.ts         connection search
+    platformRules.ts    what counts as platform news, and its wording (pure)
     platformSource.ts   optional Metrolinx platform enrichment
     platformWatch.ts    server-side watches + tick
     commuteRules.ts     when a commute is due and what to say (pure)

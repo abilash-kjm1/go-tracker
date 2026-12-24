@@ -8,6 +8,7 @@ import { Roll } from '@/components/ui/Roll';
 import { dayLabel, formatClockParts, formatCountdown } from '@/lib/transit/time';
 import { useTicker } from '@/lib/client/useTransit';
 import { directionColors, type Compass, type DirectionTone } from './directions';
+import { serviceName } from '@/lib/transit/platformRules';
 import type { Departure } from '@/lib/transit/types';
 
 /**
@@ -96,6 +97,23 @@ export function DepartureCard({
 
   const platformValue = platform?.replace(/^platforms?\s*/i, '');
   const hasPlatform = Boolean(platformValue);
+
+  // Before it is posted, to be told what it is. After, to be told if it changes.
+  const bell =
+    !cancelled && !departed && departure.tripNumber ? (
+      <PlatformAlertButton
+        posted={hasPlatform}
+        target={{
+          stopId: departure.stopId,
+          stopName: departure.stopName,
+          tripId: departure.tripId,
+          tripNumber: departure.tripNumber,
+          departsAt: departure.estimatedTime ?? departure.scheduledTime,
+          service: serviceName(serviceCode ?? routeCode, vehicleType, departure.tripNumber),
+          platform,
+        }}
+      />
+    ) : null;
 
   const body = (
     <>
@@ -251,21 +269,12 @@ export function DepartureCard({
               </>
             )}
             {/* No platform yet is exactly when a rider wants telling. */}
-            {!cancelled && !departed && departure.tripNumber ? (
-              <PlatformAlertButton
-                target={{
-                  stopId: departure.stopId,
-                  stopName: departure.stopName,
-                  tripId: departure.tripId,
-                  tripNumber: departure.tripNumber,
-                  departsAt: departure.estimatedTime ?? departure.scheduledTime,
-                }}
-              />
-            ) : null}
+            {bell}
           </>
         )}
         </span>
 
+        <span className="flex items-center gap-1">
         {!cancelled && countdown ? (
           /* On a posted platform the countdown wears the tag's own ink: the
              status is already said twice on the left, and a green number on
@@ -285,6 +294,8 @@ export function DepartureCard({
             <Roll value={countdown} />
           </span>
         ) : null}
+        {hasPlatform ? bell : null}
+        </span>
       </span>
     </>
   );

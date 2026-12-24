@@ -1,3 +1,4 @@
+import { type PlatformTold, platformMoved, platformTitle, platformTold } from './platformRules';
 import { formatClockParts, torontoParts, zonedToInstant } from './time';
 import type { Departure, Journey, VehicleType } from './types';
 
@@ -234,6 +235,8 @@ export interface CommuteTold {
   delayMinutes: number;
   missed: boolean;
   count: number;
+  /** The platform it was said to leave from, if there was one to say. */
+  platform?: PlatformTold;
 }
 
 const running = (state: CommuteState) =>
@@ -263,6 +266,9 @@ export function decideCommute(
     return blind && now < due.departs - (plan.lead * MINUTE) / 2 ? 'wait' : 'send';
   }
 
+  // Ahead of the limit: somebody is standing on the wrong platform.
+  if (told.count < MAX_MESSAGES * 2 && commutePlatformMoved(check, told, now)) return 'correct';
+
   if (told.count >= MAX_MESSAGES || check.state === 'unknown') return 'wait';
   // Losing the feed is not news about the train.
   if (check.state === 'unchecked') return 'wait';
@@ -275,8 +281,27 @@ export function decideCommute(
   return check.missedAt && !told.missed ? 'correct' : 'wait';
 }
 
-export function nowTold(due: Occurrence, check: CommuteCheck, told: CommuteTold | undefined): CommuteTold {
+/** The platform the rider was given, when it is no longer the one to go to. */
+export function commutePlatformMoved(
+  check: CommuteCheck,
+  told: CommuteTold | undefined,
+  now: number,
+): string | undefined {
+  return told?.platform && running(check.state) && platformMoved(told.platform, check.platform, now)
+    ? told.platform.platform
+    : undefined;
+}
+
+export function nowTold(
+  due: Occurrence,
+  check: CommuteCheck,
+  told: CommuteTold | undefined,
+  now = Date.now(),
+): CommuteTold {
+  const known = told?.date === due.date ? told.platform : undefined;
+  const said = running(check.state) ? check.platform : undefined;
   return {
+    platform: said && (!known || platformMoved(known, said, now)) ? platformTold(said, known, now) : known,
     date: due.date,
     state: check.state,
     delayMinutes: check.delayMinutes,
@@ -300,7 +325,12 @@ const clockFull = (iso: string) => {
  * The notification. The title has to be enough on its own: it is read on a
  * lock screen, half awake, with a shoe in the other hand.
  */
-export function commuteMessage(plan: Pick<CommutePlan, 'id' | 'fromName' | 'toName'>, check: CommuteCheck) {
+export function commuteMessage(
+  plan: Pick<CommutePlan, 'id' | 'fromName' | 'toName'>,
+  check: CommuteCheck,
+  /** The platform given earlier, when it has been changed since. */
+  movedFrom?: string,
+) {
   const from = shortName(plan.fromName);
   const trip = `${clock(check.departs)} TO ${shortName(plan.toName).toUpperCase()}`;
   const next = check.next
@@ -344,10 +374,24 @@ export function commuteMessage(plan: Pick<CommutePlan, 'id' | 'fromName' | 'toNa
     },
   }[check.state];
 
+  const url = running(check.state) && check.tripId ? `/trips/${encodeURIComponent(check.tripId)}` : '/commute';
+  const news =
+    movedFrom && check.platform
+      ? ({ say: 'changed', platform: check.platform, from: movedFrom } as const)
+      : null;
+  const late = check.delayMinutes >= LATE_MINUTES ? `, ${check.delayMinutes} min late` : '';
+
   return {
-    title: words.title,
-    body: endOnce(`${words.body}${running(check.state) ? `${missed}${moved}` : ''}`),
-    url: running(check.state) && check.tripId ? `/trips/${encodeURIComponent(check.tripId)}` : '/commute',
+    title: news ? platformTitle(news) : words.title,
+    body: endOnce(
+      news
+        ? `${from} · the ${clock(check.departs)} to ${shortName(plan.toName)} leaves at ${clockFull(check.expected)}${late}.${missed}`
+        : `${words.body}${running(check.state) ? `${missed}${moved}` : ''}`,
+    ),
+    url,
+    popup: news
+      ? { ...news, where: from, service: `${clock(check.departs)} to ${shortName(plan.toName)}`, url, tripId: check.tripId }
+      : undefined,
     // One per commute, so a correction replaces what it corrects.
     tag: `commute-${plan.id}`,
   };

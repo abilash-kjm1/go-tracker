@@ -124,6 +124,10 @@ export interface Worker {
   ): Promise<FetchResult>;
   /** Everything fetch() was asked for, in order. */
   networkLog: string[];
+  /** Delivers a push and resolves once sw.js has dealt with it. */
+  push(data: unknown): Promise<void>;
+  /** Every notification shown, and whether it is still up. */
+  notifications: Array<{ title: string; options: Record<string, unknown>; open: boolean }>;
   claimed: boolean;
   skippedWaiting: boolean;
 }
@@ -136,6 +140,8 @@ export function loadServiceWorker(options: {
   build?: string;
   network?: NetworkHandler;
   caches?: FakeCacheStorage;
+  /** Windows the worker can see. */
+  pages?: Array<{ visibilityState: string; postMessage: (data: unknown, ports: MessagePort[]) => void }>;
 } = {}): Worker {
   const build = options.build ?? 'unversioned';
   const cacheStorage = options.caches ?? new FakeCacheStorage();
@@ -146,6 +152,7 @@ export function loadServiceWorker(options: {
     caches: cacheStorage,
     shellCacheName: `gt-shell-${build}`,
     networkLog,
+    notifications: [] as Worker['notifications'],
     claimed: false,
     skippedWaiting: false,
   } as Worker;
@@ -181,10 +188,21 @@ export function loadServiceWorker(options: {
       claim: async () => {
         worker.claimed = true;
       },
-      matchAll: async () => [],
+      matchAll: async () => options.pages ?? [],
       openWindow: async () => null,
     },
-    registration: { showNotification: async () => undefined },
+    registration: {
+      showNotification: async (title: string, shown: Record<string, unknown>) => {
+        // The real thing refuses this pair, and a push that shows nothing is
+        // how a phone loses its subscription.
+        if (shown.silent && shown.vibrate) throw new TypeError('silent and vibrate');
+        worker.notifications.push({ title, options: shown, open: true });
+      },
+      getNotifications: async ({ tag }: { tag: string }) =>
+        worker.notifications
+          .filter((n) => n.open && n.options.tag === tag)
+          .map((n) => ({ close: () => void (n.open = false) })),
+    },
   };
 
   const run = new Function(
@@ -210,6 +228,12 @@ export function loadServiceWorker(options: {
 
   worker.install = () => lifecycle('install');
   worker.activate = () => lifecycle('activate');
+
+  worker.push = async (data) => {
+    const waits: Promise<unknown>[] = [];
+    listeners.get('push')!({ data: { json: () => data }, waitUntil: (p: Promise<unknown>) => waits.push(p) });
+    await Promise.all(waits);
+  };
 
   worker.request = async (url, init = {}) => {
     const handler = listeners.get('fetch');

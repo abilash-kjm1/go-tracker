@@ -9,6 +9,7 @@ import {
   type Occurrence,
   assess,
   commuteMessage,
+  commutePlatformMoved,
   decideCommute,
   dueOccurrence,
   findUsual,
@@ -17,6 +18,7 @@ import {
 } from './commuteRules';
 import { getDaySchedule, getMeta } from './gtfs';
 import { planJourneys } from './journeys';
+import type { PlatformPopupData } from './platformRules';
 import { getProvider } from './provider';
 import { type PushSubscriptionRecord, deviceId, dropDevice } from './pushDevice';
 import { currentServiceDate, torontoParts, zonedToInstant } from './time';
@@ -227,7 +229,7 @@ export async function commuteOptions(
 
 type Send = (
   subscription: PushSubscriptionRecord,
-  payload: { title: string; body: string; url: string; tag: string },
+  payload: { title: string; body: string; url: string; tag: string; popup?: PlatformPopupData },
 ) => Promise<'sent' | 'gone' | 'failed'>;
 
 /** Tell everybody whose usual trip is coming up how it is doing. */
@@ -263,7 +265,11 @@ export async function runCommutes(
       const check = await checks.get(trip)!;
 
       if (decideCommute(record, on, check, record.told, now) === 'wait') continue;
-      const outcome = await send(record.subscription, commuteMessage(record, check));
+      const told = record.told?.date === on.date ? record.told : undefined;
+      const outcome = await send(
+        record.subscription,
+        commuteMessage(record, check, commutePlatformMoved(check, told, now)),
+      );
       if (outcome === 'gone') {
         await dropCommutes(record.subscription.endpoint);
         await dropDevice(deviceId(record.subscription.endpoint));
@@ -271,7 +277,7 @@ export async function runCommutes(
       }
       if (outcome === 'failed') continue; // Still due; tried again next minute.
       commuteNotified += 1;
-      await writeOne(`${SET}:${key}`, { ...record, told: nowTold(on, check, record.told) });
+      await writeOne(`${SET}:${key}`, { ...record, told: nowTold(on, check, record.told, now) });
     } catch {
       // One that cannot be checked must not cost the others theirs.
     }

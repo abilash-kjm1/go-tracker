@@ -63,35 +63,37 @@ export interface WatchTarget {
   tripNumber: string;
   /** Scheduled time at this stop, so the watch expires by itself. */
   departsAt: string;
+  /** The platform already on screen, when watching for it to change. */
+  platform?: string;
 }
 
 /**
  * Asks the server to push when this stop is reached (or its platform posted).
  *
- * True only when the server confirms the watch will outlive the request. A
+ * 'kept' only when the server confirms the watch will outlive the request. A
  * server with no shared store accepts the watch and then loses it on the next
  * cold start, which is indistinguishable from success at the HTTP level and
- * very distinguishable from it on a platform at 7am.
+ * very distinguishable from it on a platform at 7am: that is 'forgetful'.
  */
 export async function registerWatch(
   kind: 'platform' | 'arrival',
   target: WatchTarget,
-): Promise<boolean> {
+): Promise<'kept' | 'forgetful' | 'refused'> {
   const subscription = await ensureSubscription();
-  if (!subscription) return false;
+  if (!subscription) return 'refused';
   try {
     const response = await fetch('/api/push/watch', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ kind, subscription: subscription.toJSON(), ...target }),
     });
-    if (!response.ok) return false;
+    if (!response.ok) return 'refused';
     const body = (await response.json().catch(() => null)) as
       | { data?: { durable?: boolean } }
       | null;
-    return body?.data?.durable !== false;
+    return body?.data?.durable === false ? 'forgetful' : 'kept';
   } catch {
-    return false;
+    return 'refused';
   }
 }
 

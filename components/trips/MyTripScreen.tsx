@@ -277,7 +277,7 @@ export function MyTripScreen() {
           {stopAlerts.pageOnlyCount
             ? 'Keep GO Tracker open to get them: the server has not accepted them.'
             : stopAlerts.armedCount
-              ? 'These reach you with the phone locked, so you can put it away.'
+              ? 'These reach you with the phone locked, and so does a change of platform.'
               : 'Tap the bell beside a stop to add one.'}
         </p>
       ) : null}

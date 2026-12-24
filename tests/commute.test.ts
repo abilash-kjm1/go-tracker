@@ -184,6 +184,22 @@ describe('whether to say so', () => {
     expect(decide(check('late', 4, { missedAt: 'Burlington' }), told(check('late', 4)))).toBe('correct');
   });
 
+  it('says when the platform it gave has been changed', () => {
+    const on = (platform?: string, delay = 0) => check('ontime', delay, { platform });
+    const three = nowTold(due, on('Platform 3'), undefined, at - 6 * MIN);
+    expect(decide(on('Platform 3'), three)).toBe('wait');
+    expect(decide(on(undefined), three)).toBe('wait');
+    expect(decide(on('Platform 5'), three)).toBe('correct');
+    // Given none, there is nothing to put right.
+    expect(decide(on('Platform 5'), told(on()))).toBe('wait');
+
+    const five = nowTold(due, on('Platform 5'), three, at);
+    expect(decide(on('Platform 5'), five, at + MIN)).toBe('wait');
+    expect(decide(on('Platform 3'), five, at + MIN)).toBe('wait');
+    // A board that goes quiet about it does not make us forget what we said.
+    expect(nowTold(due, on(undefined, 9), five, at + MIN).platform?.platform).toBe('Platform 5');
+  });
+
   it('is quiet once it has gone', () => {
     expect(decide(check('cancelled'), told(check('ontime')), DEPARTS + MIN)).toBe('wait');
     expect(decide(check('late', 20), told(check('late', 5)), DEPARTS + 10 * MIN)).toBe('correct');
@@ -231,6 +247,14 @@ describe('how it reads', () => {
     expect(
       commuteMessage(plan, { ...base, state: 'ontime', delayMinutes: 2, expected: iso(DEPARTS + 2 * MIN), platform: 'Platform 2' }).body,
     ).toBe('Leaves Burlington at 7:12 a.m., 2 min after its time. Platform 2.');
+  });
+
+  it('leads with the new platform', () => {
+    const message = commuteMessage(plan, { ...base, state: 'ontime', platform: 'Platform 5' }, 'Platform 3');
+    expect(message.title).toBe('⚠️ NOW PLATFORM 5, NOT 3');
+    expect(message.body).toBe('Burlington · the 7:10 to Union Station leaves at 7:10 a.m.');
+    expect(message.popup).toMatchObject({ say: 'changed', platform: 'Platform 5', from: 'Platform 3' });
+    expect(commuteMessage(plan, { ...base, state: 'ontime', platform: 'Platform 5' }).popup).toBeUndefined();
   });
 
   it('never ends a sentence twice', () => {

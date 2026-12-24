@@ -21,20 +21,24 @@ const bodySchema = z.object({
   tripId: z.string().max(80).optional(),
   tripNumber: z.string().min(1).max(20),
   departsAt: z.string().min(1).max(40),
+  /** The platform already on the rider's screen: say nothing until it changes. */
+  platform: z.string().min(1).max(40).optional(),
 });
 
-/** Ask to be told when this trip's platform is posted at this stop. */
+/** Ask to be told this trip's platform at this stop, and of any change to it. */
 export async function POST(request: Request) {
   const limited = rateLimit(request, 30);
   if (limited) return limited;
   try {
     if (!pushConfigured()) return fail('Push notifications are not configured on this server', 503);
 
-    const body = bodySchema.parse(await request.json());
+    const { platform, ...body } = bodySchema.parse(await request.json());
     const subscription = cleanSubscription(body.subscription);
     if (!subscription) return fail('That is not a usable push subscription', 400);
 
-    await addWatch({ ...body, subscription, createdAt: Date.now() });
+    const now = Date.now();
+    const told = platform && body.kind === 'platform' ? { platform, at: now } : undefined;
+    await addWatch({ ...body, subscription, told, createdAt: now });
 
     // Arming an alert is also this phone saying it wants to hear from the app,
     // so the device is registered at the same time. It then stays reachable

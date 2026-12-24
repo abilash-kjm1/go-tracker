@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { armAlerts, clearAlertsForTrips, type StopAlert } from './stopAlerts';
 import { ensureSubscription } from './pushWatch';
+import { armPlatforms, clearTripPlatforms } from './platformAlert';
+import { serviceName } from '@/lib/transit/platformRules';
 import type { Journey, TripDetail } from '@/lib/transit/types';
 
 /**
@@ -11,7 +13,7 @@ import type { Journey, TripDetail } from '@/lib/transit/types';
  * Starting a trip arms its alerts automatically: two stops before where you get
  * off, the stop before, the stop itself, and — on a journey with a change — the
  * stop before the interchange, because missing a change costs more than missing
- * the end of the line.
+ * the end of the line. The platform at each stop it boards at is watched too.
  */
 
 const KEY = 'gotracker:active-trip:v1';
@@ -187,6 +189,24 @@ export function useActiveTrip() {
       };
       write(next);
       setTrip(next);
+      // Kept on this phone at once, so the app can put a change up on screen
+      // even for somebody who will not have notifications.
+      armPlatforms(
+        journey.legs.flatMap((leg) =>
+          leg.tripId && leg.tripNumber
+            ? {
+                stopId: leg.stopId,
+                stopName: leg.stopName,
+                tripId: leg.tripId,
+                tripNumber: leg.tripNumber,
+                departsAt: leg.estimatedTime ?? leg.scheduledTime,
+                service: serviceName(leg.serviceCode ?? leg.routeCode, leg.vehicleType, leg.tripNumber),
+                platform: leg.platform,
+              }
+            : [],
+        ),
+        subscribed,
+      );
       await subscribed;
       await armJourneyAlerts(legs);
     },
@@ -195,7 +215,11 @@ export function useActiveTrip() {
 
   const end = useCallback(() => {
     const current = read();
-    if (current) clearAlertsForTrips(current.legs.map((l) => l.tripId));
+    if (current) {
+      const ids = current.legs.map((l) => l.tripId);
+      clearAlertsForTrips(ids);
+      clearTripPlatforms(ids);
+    }
     write(null);
     setTrip(null);
   }, []);

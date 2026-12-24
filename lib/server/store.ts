@@ -67,9 +67,17 @@ export async function list<T>(set: string): Promise<Array<{ key: string; value: 
   }
 
   const keys = ((await command('smembers', set)) as string[] | null) ?? [];
+  // Read together: the store charges by the command, and this runs every minute
+  // for as long as anybody is waiting on a train. In batches, because the keys
+  // travel in the address and an address can only be so long.
+  const values: Array<string | null> = [];
+  for (let i = 0; i < keys.length; i += 40) {
+    const batch = keys.slice(i, i + 40).map((key) => `${set}:${key}`);
+    values.push(...((await command('mget', ...batch)) as Array<string | null>));
+  }
   const out: Array<{ key: string; value: T }> = [];
-  for (const key of keys) {
-    const raw = (await command('get', `${set}:${key}`)) as string | null;
+  for (const [i, key] of keys.entries()) {
+    const raw = values[i];
     if (!raw) {
       await command('srem', set, key);
       continue;

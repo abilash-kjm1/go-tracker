@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { decideArrival, decidePlatform, watchKey } from '@/lib/transit/watchRules';
+import { decidePlatform } from '@/lib/transit/platformRules';
+import { decideArrival, watchKey } from '@/lib/transit/watchRules';
 import type { TripDetail, TripStopTime } from '@/lib/transit/types';
 
 const NOW = Date.parse('2026-12-23T18:00:00Z');
@@ -126,9 +127,13 @@ describe('decidePlatform', () => {
 /** The whole pass, with only GO and the push service stood in for. */
 describe('the tick', () => {
   const sent: string[] = [];
+  const popups: unknown[] = [];
   let signed = false;
+  let platform = 'Platform 2';
   beforeEach(() => {
     signed = false;
+    platform = 'Platform 2';
+    popups.length = 0;
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     sent.length = 0;
     vi.resetModules();
@@ -141,6 +146,7 @@ describe('the tick', () => {
         sendNotification: async (_: unknown, body: string) => {
           if (!signed) throw Object.assign(new Error('unsigned'), { statusCode: 401 });
           sent.push(JSON.parse(body).title);
+          popups.push(JSON.parse(body).popup);
         },
       },
     }));
@@ -157,7 +163,7 @@ describe('the tick', () => {
         getTrip: async () => trip('next', 3),
         getAlerts: async () => [],
         getDepartures: async () => [
-          { tripNumber: '16421', vehicleType: 'bus', platform: 'Platform 2' },
+          { tripNumber: '16421', vehicleType: 'bus', platform },
           // GO's plan for a train it has not called yet: not to be sent.
           { tripNumber: '1619', vehicleType: 'train', platform: 'Platform 7' },
         ],
@@ -201,6 +207,37 @@ describe('the tick', () => {
     vi.setSystemTime(NOW + 60_000);
     await runPlatformTick(NOW + 60_000);
     expect(sent).toHaveLength(3);
-    expect((await listWatches()).map((w) => w.value.tripNumber)).toEqual(['1619']);
+    // The bus has its platform and stays watched: it may yet be moved.
+    expect((await listWatches()).map((w) => w.value.tripNumber).sort()).toEqual(['1619', '16421']);
+  });
+
+  it('says so when a platform is changed, and only then', async () => {
+    const { addWatch, dropWatch, listWatches, runPlatformTick } = await import('@/lib/transit/platformWatch');
+    const subscription = {
+      endpoint: `https://web.push.apple.com/${'Q'.repeat(180)}`,
+      keys: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22) },
+    };
+    const bus = { subscription, kind: 'platform' as const, stopId: 'UN', stopName: 'Union Station GO', tripNumber: '16421', departsAt: at(20), createdAt: NOW };
+    const minute = async (n: number) => {
+      vi.setSystemTime(NOW + n * 60_000);
+      await runPlatformTick(NOW + n * 60_000);
+    };
+
+    // Set from a board that already says 2, so 2 is not news.
+    await addWatch({ ...bus, told: { platform: 'Platform 2', at: NOW } });
+    await minute(1);
+    expect(sent).toEqual([]);
+    platform = 'Platform 14';
+    await minute(2);
+    await minute(3);
+    expect(sent).toEqual(['⚠️ NOW PLATFORM 14, NOT 2']);
+    expect(popups).toEqual([expect.objectContaining({ say: 'changed', platform: 'Platform 14', from: 'Platform 2', stopId: 'UN' })]);
+
+    // Turned off is off, whatever happens to the platform.
+    await dropWatch(subscription.endpoint, '16421', 'UN');
+    platform = 'Platform 3';
+    await minute(4);
+    expect(sent).toHaveLength(1);
+    expect(await listWatches()).toEqual([]);
   });
 });

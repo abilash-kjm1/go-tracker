@@ -72,8 +72,8 @@ function armRemote(alert: StopAlert) {
     markRemote(tripId, stopId, 'page-only');
     return;
   }
-  void registerWatch('arrival', { stopId, stopName, tripId, tripNumber, departsAt }).then((ok) =>
-    markRemote(tripId, stopId, ok ? 'armed' : 'page-only'),
+  void registerWatch('arrival', { stopId, stopName, tripId, tripNumber, departsAt }).then((outcome) =>
+    markRemote(tripId, stopId, outcome === 'kept' ? 'armed' : 'page-only'),
   );
 }
 
