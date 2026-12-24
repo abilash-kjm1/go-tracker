@@ -5,7 +5,8 @@ import { Pill, RouteBadge, Skeleton, vehicleWord } from '@/components/ui/primiti
 import { Roll } from '@/components/ui/Roll';
 import type { Commute } from '@/lib/client/commutes';
 import { useTicker, useTransit } from '@/lib/client/useTransit';
-import { type CommuteCheck, type Occurrence, endOnce, shortName } from '@/lib/transit/commuteRules';
+import { type CommuteCheck, type Occurrence, shortName } from '@/lib/transit/commuteRules';
+import { endOnce } from '@/lib/transit/platformRules';
 import { dayLabel, formatClock, formatClockParts, formatCountdown } from '@/lib/transit/time';
 
 /** Drawn, not `line-through`, which does not reach the rolling digits. */

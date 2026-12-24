@@ -1012,6 +1012,93 @@ h1 {
     inset 0 1px 0 rgb(255 255 255 / 0.14),
     0 30px 60px -18px rgb(0 0 0 / 0.65);
 }
+.pp-first { background: #fff; color: #0c2340; }
+.pp-second { background: rgb(255 255 255 / 0.12); }
+.pp-second:hover { background: rgb(255 255 255 / 0.18); }
+/* Get ready. */
+.pp-soon {
+  background: linear-gradient(180deg, #ffd873 0%, #ffbf2e 55%);
+  color: #2b1a00;
+}
+.pp-soon .pp-first { background: #2b1a00; color: #fff; }
+.pp-soon .pp-second { background: rgb(43 26 0 / 0.12); }
+.pp-soon .pp-quiet { color: #4a3000; font-weight: 500; }
+.pp-soon .pp-tile { color: #fff; }
+/* Get off. */
+.pp-now { background: linear-gradient(180deg, #d8292f 0%, #b5151f 60%); }
+.pp-now .pp-first { color: #a5101a; }
+.pp-now .pp-second { background: rgb(0 0 0 / 0.22); }
+.pp-now .pp-quiet { color: #fff; font-weight: 500; }
+
+/* The vehicle, the stops that come first, and yours at the end. */
+.pp-line {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+}
+.pp-line::before {
+  content: '';
+  position: absolute;
+  top: 16px;
+  left: 17px;
+  right: calc(var(--pp-col, 84px) / 2);
+  height: 4px;
+  border-radius: 2px;
+  background: currentColor;
+  opacity: 0.3;
+}
+.pp-ride {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  border-radius: 12px;
+  background: #fff;
+  color: #0c2340;
+  box-shadow: 0 6px 14px -6px rgb(0 0 0 / 0.5);
+  animation: pp-ride 1.6s ease-in-out infinite;
+}
+.pp-stop {
+  position: relative;
+  display: flex;
+  flex: 1 1 0;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  padding-top: 12px;
+  font-size: 12px;
+  line-height: 1.2;
+}
+.pp-stop:last-child { flex: 0 0 var(--pp-col, 84px); margin-left: auto; }
+.pp-stop > i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.pp-stop > b {
+  margin-top: 12px;
+  padding: 0 3px;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.pp-mine > i {
+  width: 24px;
+  height: 24px;
+  margin-top: -6px;
+  border: 6px solid currentColor;
+  background: #fff;
+  animation: pp-mine 1.6s ease-out infinite;
+}
+.pp-mine > b { margin-top: 6px; font-weight: 700; }
+/* A ring, whichever colour the sign is. */
+.pp-now .pp-mine > i { background: #b5151f; }
+/* Standing at it: the vehicle has pulled up beside the stop. */
+.pp-line-here .pp-ride { margin-left: auto; margin-right: -14px; animation: none; }
+.pp-line-here .pp-mine { margin-left: 0; }
 .pp-cord {
   width: 2px;
   height: 60vh;
@@ -1077,6 +1164,13 @@ h1 {
 .pp-after {
   animation: pp-rise 420ms ease-out 1420ms both;
 }
+@keyframes pp-ride {
+  50% { transform: translateX(5px); }
+}
+@keyframes pp-mine {
+  from { box-shadow: 0 0 0 0 color-mix(in srgb, currentColor 45%, transparent); }
+  to { box-shadow: 0 0 0 12px transparent; }
+}
 @keyframes pp-fade {
   from { opacity: 0; }
 }
@@ -1100,7 +1194,7 @@ h1 {
   from { opacity: 0; transform: translateY(6px); }
 }
 @media (prefers-reduced-motion: reduce) {
-  .pp-veil, .pp-hang, .pp-lamp, .pp-after { animation: none; }
+  .pp-veil, .pp-hang, .pp-lamp, .pp-after, .pp-ride, .pp-mine > i { animation: none; }
   .pp-fold-top { display: none; }
   .pp-fold-bottom { animation: none; }
 }

@@ -114,22 +114,61 @@ export function decidePlatform(
 /** "12" from "Platform 12", "7 & 8" from "Platforms 7 & 8". */
 export const platformNumber = (platform: string) => platform.replace(/^(platforms?|bay)\s*/i, '');
 
-const shout = (platform: string) => platform.replace(/^platforms?\s*/i, (word) => word.toUpperCase()).toUpperCase();
+/** "7:10 a.m." brings its own full stop. A sentence ending in one needs no other. */
+export const endOnce = (text: string) => text.replace(/\.\.(?=\s|$)/g, '.');
+
+const ride = (service: string) => (/\bbus\b/i.test(service) ? '🚌' : /^[A-Z]{2} \d|^train/.test(service) ? '🚆' : '🚉');
 
 /**
- * The bold line of the notification. On iOS that is plain text with no colour
- * and no fonts, so the emoji carries the colour and the platform gets the rest.
+ * The words, for a lock screen: what has happened, what to do about it, and
+ * which train it is about, in that order and a line each.
+ *
+ * On iOS that is plain text with no colour and no fonts, so the emoji carries
+ * the colour. "PLATFORM CHANGED" is spelt out because "now platform 5, not 12"
+ * had to be read twice by somebody who did not know it was about a change.
  */
-export function platformTitle(news: PlatformNews): string {
+export function platformMessage(
+  news: PlatformNews,
+  about: { where: string; service: string; /** In place of the line saying which train. */ detail?: string },
+): { title: string; body: string; icon?: string } {
+  const which = about.detail ?? `${ride(about.service)} ${about.service} from ${about.where}`;
   switch (news.say) {
     case 'posted':
-      return `🟢 ${shout(news.platform)}`;
+      return {
+        title: `🟢 GO TO ${news.platform.toUpperCase()}`,
+        body: endOnce(`${which}\n🔔 You will be told if it changes.`),
+        icon: '/icons/platform-up.png',
+      };
     case 'changed':
-      return `⚠️ NOW ${shout(news.platform)}, NOT ${platformNumber(news.from).toUpperCase()}`;
+      return {
+        title: `⚠️ PLATFORM CHANGED: NOW ${platformNumber(news.platform).toUpperCase()}`,
+        body: endOnce(`👉 Go to ${news.platform}, not ${news.from}.\n${which}`),
+        icon: '/icons/platform-changed.png',
+      };
     case 'cancelled':
-      return '❌ CANCELLED';
+      return {
+        title: `❌ CANCELLED: ${about.service.toUpperCase()}`,
+        body: `It is not running from ${about.where}.\n👉 Check the board for the next one.`,
+      };
   }
 }
+
+/**
+ * One per platform given, not one per train. A phone may swap a notification
+ * for another under the same tag without a sound, and a change of platform is
+ * the one that has to be heard. The old one is cleared away by `replaces`.
+ */
+export const platformTag = (tripNumber: string, stopId: string, platform?: string) =>
+  `platform-${tripNumber}-${stopId}-${platform ? platformNumber(platform).replace(/\W+/g, '') : 'off'}`;
+
+/** The tags for a piece of news, and for the one it makes out of date. */
+export const platformTags = (news: PlatformNews, tripNumber: string, stopId: string, told?: PlatformTold) => {
+  const old = news.say === 'changed' ? news.from : told?.platform;
+  return {
+    tag: platformTag(tripNumber, stopId, news.say === 'cancelled' ? undefined : news.platform),
+    replaces: old ? platformTag(tripNumber, stopId, old) : undefined,
+  };
+};
 
 /** What the open app needs to put up the same news itself. */
 export type PlatformPopupData = PlatformNews & {
@@ -137,6 +176,8 @@ export type PlatformPopupData = PlatformNews & {
   /** "LW 1639 at 4:39 p.m." */
   service: string;
   url: string;
+  /** The notification that says the same, to be put away once this is answered. */
+  tag?: string;
   tripNumber?: string;
   tripId?: string;
   stopId?: string;

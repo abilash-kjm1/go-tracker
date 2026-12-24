@@ -23,6 +23,11 @@ const bodySchema = z.object({
   departsAt: z.string().min(1).max(40),
   /** The platform already on the rider's screen: say nothing until it changes. */
   platform: z.string().min(1).max(40).optional(),
+  /** For a stop: whether they get off there, change there, or only marked it. */
+  role: z.enum(['alight', 'change', 'mark']).optional(),
+  /** For a stop: where they get on, and what they change to. */
+  boardStopId: z.string().min(1).max(40).optional(),
+  then: z.string().min(1).max(80).optional(),
 });
 
 /** Ask to be told this trip's platform at this stop, and of any change to it. */

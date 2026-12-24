@@ -8,7 +8,7 @@ import { useDangleStops } from '@/lib/client/dangleStops';
 import { useOnline } from '@/lib/client/useTransit';
 import { ActiveTripBar } from '@/components/trips/ActiveTripBar';
 import { VehicleGlyph } from '@/components/ui/primitives';
-import { PlatformPopup } from '@/components/ui/PlatformPopup';
+import { AlertPopup } from '@/components/ui/AlertPopup';
 import { SignalDangle } from '@/components/ui/SignalDangle';
 
 const NAV = [
@@ -100,7 +100,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <SignalDangle />
       <ActiveTripBar />
-      <PlatformPopup />
+      <AlertPopup />
     </div>
   );
 }

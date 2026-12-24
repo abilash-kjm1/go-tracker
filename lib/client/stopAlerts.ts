@@ -1,22 +1,32 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { notify } from './notify';
 import { registerWatch, unregisterWatch } from './pushWatch';
+import {
+  type LastSeen,
+  type StopPopupData,
+  type StopRole,
+  decideStop,
+  isPlaced,
+  replacesTag,
+  stopMessage,
+  stopNews,
+} from '@/lib/transit/stopRules';
 import type { TripDetail } from '@/lib/transit/types';
 
 /**
  * "Tell me when this train reaches that stop."
  *
- * Alerts are armed per trip and stop, kept in this browser only, and fired as a
- * notification the moment the live feed says the train has reached the stop.
- *
- * iOS only grants notification permission to a PWA that has been added to the
- * Home Screen, and it suspends a web app's JavaScript once it is off screen, so
- * an alert arrives while GO Tracker is open. The UI says so rather than
- * promising a background alarm this cannot deliver.
+ * Twice: about five minutes out, and again when it is the next stop. Kept in
+ * two places, as platform alerts are. The server has a copy for the phone in a
+ * pocket, where a web app does not run at all. This phone has one so that, with
+ * the app open, it goes up on the app itself, whether or not notifications are
+ * allowed.
  */
 
 const KEY = 'gotracker:stop-alerts:v1';
+const CHANGED = 'gotracker:stop-alerts-changed';
 
 export interface StopAlert {
   tripId: string;
@@ -29,6 +39,14 @@ export interface StopAlert {
    */
   tripNumber?: string;
   departsAt?: string;
+  /** They get off here, change here, or only marked it. */
+  role?: StopRole;
+  /** Where they get on: nothing is said until it has left there. */
+  boardStopId?: string;
+  /** What they change to. */
+  then?: string;
+  /** Set once "five minutes" has been said. The last word is still to come. */
+  soonAt?: number;
   /**
    * Whether the server accepted a watch for this stop, and will therefore fire
    * it with the app closed. 'page-only' means the alert exists in this browser
@@ -37,7 +55,7 @@ export interface StopAlert {
    * an alarm is set when it is not is worse than not offering one.
    */
   remote?: 'pending' | 'armed' | 'page-only';
-  /** Set once the notification has been delivered, so it never repeats. */
+  /** Set once the last word has been said, so it never repeats. */
   firedAt?: number;
 }
 
@@ -52,29 +70,36 @@ const STALE_MS = 10 * 60_000;
 
 const alertKey = (tripId: string, stopId: string) => `${tripId}::${stopId}`;
 
-/** Records how a stop's alert actually ended up, from inside or outside React. */
-function markRemote(tripId: string, stopId: string, remote: StopAlert['remote']) {
+/** Changes one alert in place, and tells whatever is showing the list. */
+function amend(tripId: string, stopId: string, change: Partial<StopAlert>) {
   const key = alertKey(tripId, stopId);
-  write(read().map((a) => (alertKey(a.tripId, a.stopId) === key ? { ...a, remote } : a)));
+  write(read().map((a) => (alertKey(a.tripId, a.stopId) === key ? { ...a, ...change } : a)));
   // The hook re-reads on this, so a page already showing the list updates.
-  try {
-    window.dispatchEvent(new Event('gotracker:stop-alerts-changed'));
-  } catch {
-    // Not in a browser; the next read picks it up anyway.
-  }
+  window.dispatchEvent(new Event(CHANGED));
 }
+
+/** Records how a stop's alert actually ended up. */
+const markRemote = (tripId: string, stopId: string, remote: StopAlert['remote']) =>
+  amend(tripId, stopId, { remote });
 
 /** Hands an alert to the server, and records honestly whether it took it. */
 function armRemote(alert: StopAlert) {
-  const { tripId, stopId, stopName, tripNumber, departsAt } = alert;
+  const { tripId, stopId, stopName, tripNumber, departsAt, role, boardStopId, then } = alert;
   // Without these there is nothing for the server to match on.
   if (!tripNumber || !departsAt) {
     markRemote(tripId, stopId, 'page-only');
     return;
   }
-  void registerWatch('arrival', { stopId, stopName, tripId, tripNumber, departsAt }).then((outcome) =>
-    markRemote(tripId, stopId, outcome === 'kept' ? 'armed' : 'page-only'),
-  );
+  void registerWatch('arrival', {
+    stopId,
+    stopName,
+    tripId,
+    tripNumber,
+    departsAt,
+    role,
+    boardStopId,
+    then,
+  }).then((outcome) => markRemote(tripId, stopId, outcome === 'kept' ? 'armed' : 'page-only'));
 }
 
 /**
@@ -124,6 +149,9 @@ export function useIsInstalled(): boolean {
   return installed;
 }
 
+/** What the alert needs besides the stop. */
+export type StopService = Pick<StopAlert, 'tripNumber' | 'departsAt' | 'role' | 'boardStopId' | 'then'>;
+
 export type PermissionState = 'unsupported' | 'default' | 'granted' | 'denied';
 
 export function useStopAlerts(tripId: string | undefined) {
@@ -139,10 +167,10 @@ export function useStopAlerts(tripId: string | undefined) {
       setPermission(Notification.permission as PermissionState);
       if (Notification.permission === 'granted') rearmPageOnly();
     }
-    window.addEventListener('gotracker:stop-alerts-changed', sync);
+    window.addEventListener(CHANGED, sync);
     window.addEventListener('storage', sync);
     return () => {
-      window.removeEventListener('gotracker:stop-alerts-changed', sync);
+      window.removeEventListener(CHANGED, sync);
       window.removeEventListener('storage', sync);
     };
   }, []);
@@ -158,7 +186,7 @@ export function useStopAlerts(tripId: string | undefined) {
   );
 
   const toggle = useCallback(
-    (stopId: string, stopName: string, service?: { tripNumber?: string; departsAt?: string }) => {
+    (stopId: string, stopName: string, service?: StopService) => {
       if (!tripId) return;
       // Worked out from what is stored, not inside the state update: React may
       // run that later, and which way the switch went is needed now.
@@ -180,16 +208,6 @@ export function useStopAlerts(tripId: string | undefined) {
     },
     [tripId],
   );
-
-  const markFired = useCallback((tripId: string, stopId: string) => {
-    setAlerts((current) => {
-      const next = current.map((a) =>
-        alertKey(a.tripId, a.stopId) === alertKey(tripId, stopId) ? { ...a, firedAt: Date.now() } : a,
-      );
-      write(next);
-      return next;
-    });
-  }, []);
 
   const clearTrip = useCallback(() => {
     if (!tripId) return;
@@ -221,7 +239,6 @@ export function useStopAlerts(tripId: string | undefined) {
     armedCount: armedStopIds.size,
     pageOnlyCount,
     toggle,
-    markFired,
     clearTrip,
     permission,
     request,
@@ -229,85 +246,101 @@ export function useStopAlerts(tripId: string | undefined) {
   };
 }
 
+const announce = (news: StopPopupData) =>
+  notify({
+    ...stopMessage(news),
+    tag: news.tag,
+    replaces: replacesTag(news),
+    icon: news.step === 'soon' ? '/icons/stop-soon.png' : '/icons/stop-now.png',
+    url: news.url,
+  });
+
+const EVERY_MS = 20_000;
+/** Only what could be due soon is worth asking GO about. */
+const NEAR_MS = 20 * 60_000;
+
 /**
- * Delivers one alert. Prefers the service worker so the notification survives a
- * page navigation, and buzzes the phone where the platform allows it (Android
- * does; iOS Safari has no vibration API, and uses the system alert instead).
+ * Calls back with stop alerts while the app is on screen, from any page of it.
+ *
+ * From the app's own look at the trip every twenty seconds, and from the push
+ * the server sends. Whichever is first is shown and the other is swallowed. It
+ * used to be done by the trip's own page alone, and only once the train was
+ * standing at the stop.
  */
-export async function deliverAlert(title: string, body: string, tag: string, url?: string) {
-  const options: NotificationOptions & { vibrate?: number[]; renotify?: boolean } = {
-    body,
-    tag,
-    renotify: true,
-    icon: '/icons/icon-192.png?v=2',
-    badge: '/icons/icon-192.png?v=2',
-    vibrate: [220, 120, 220],
-    data: { url: url ?? '/' },
+export function watchStops(show: (news: StopPopupData) => void): () => void {
+  let stopped = false;
+  let busy = false;
+  const seen = new Map<string, LastSeen>();
+
+  const settle = (news: StopPopupData) =>
+    amend(news.tripId, news.stopId, news.step === 'soon' ? { soonAt: Date.now() } : { firedAt: Date.now() });
+
+  const look = async () => {
+    if (stopped || busy || document.visibilityState !== 'visible' || !navigator.onLine) return;
+    const near = read().filter(
+      (a) => !a.firedAt && a.departsAt && Date.parse(a.departsAt) - Date.now() < NEAR_MS,
+    );
+    if (!near.length) return;
+    busy = true;
+    try {
+      for (const tripId of new Set(near.map((a) => a.tripId))) {
+        const response = await fetch(`/api/transit/trips/${encodeURIComponent(tripId)}`);
+        if (stopped) return;
+        // An answer the worker saved earlier is not where the train is now.
+        if (!response.ok || response.headers.has('x-gt-cached-at')) continue;
+        const { data: trip } = (await response.json()) as { data: TripDetail };
+        const now = Date.now();
+        if (isPlaced(trip)) seen.set(tripId, { at: now, delaySeconds: trip.delaySeconds });
+        // Read again: one may have been turned off, or told by a push, meanwhile.
+        for (const alert of read()) {
+          if (alert.tripId !== tripId || alert.firedAt || !alert.departsAt) continue;
+          const ask = {
+            ...alert,
+            departsAt: alert.departsAt,
+            told: alert.soonAt ? ('soon' as const) : undefined,
+          };
+          const action = decideStop(ask, trip, now, seen.get(tripId));
+          // Long gone. Done with quietly, so that opening the app after a while
+          // away does not replay the whole journey.
+          if (action.do === 'expire') amend(tripId, alert.stopId, { firedAt: now });
+          if (action.do !== 'send') continue;
+          const news = stopNews(ask, trip, action, seen.get(tripId));
+          settle(news);
+          show(news);
+          void announce(news);
+        }
+      }
+    } catch {
+      // Offline or upstream trouble; there is another look in twenty seconds.
+    } finally {
+      busy = false;
+    }
   };
 
-  try {
-    const registration = await navigator.serviceWorker?.getRegistration();
-    if (registration?.showNotification) {
-      await registration.showNotification(title, options);
-    } else if (typeof Notification !== 'undefined' && Notification.permission === 'granted') {
-      new Notification(title, options);
+  const onPush = (event: MessageEvent) => {
+    if (event.data?.type !== 'gotracker:stop') return;
+    const news = event.data.popup as StopPopupData;
+    const alert = read().find((a) => a.tripId === news.tripId && a.stopId === news.stopId);
+    const known = Boolean(alert?.firedAt || (news.step === 'soon' && alert?.soonAt));
+    if (!known) {
+      settle(news);
+      show(news);
     }
-  } catch {
-    // A failed notification must never break the page the rider is watching.
-  }
+    event.ports[0]?.postMessage(known ? 'known' : 'shown');
+  };
 
-  try {
-    navigator.vibrate?.([220, 120, 220]);
-  } catch {
-    // Not supported on iOS; the system notification alerts instead.
-  }
-}
-
-/**
- * Watches a trip's live stops and fires each armed alert once, the moment the
- * feed reports the train has reached that stop.
- */
-export function useStopAlertWatcher(
-  trip: TripDetail | null,
-  alerts: StopAlert[],
-  markFired: (tripId: string, stopId: string) => void,
-) {
-  useEffect(() => {
-    if (!trip) return;
-    for (const alert of alerts) {
-      if (alert.firedAt || alert.tripId !== trip.id) continue;
-      const stop = trip.stops.find((s) => s.stopId === alert.stopId);
-      // "Reached" covers standing at the stop and having already left it, so a
-      // brief dwell between two polls is never missed.
-      if (!stop || (stop.status !== 'current' && stop.status !== 'departed')) continue;
-
-      // Opening the app long after the event should not announce it. The stop
-      // is still marked done, so it stays out of the way from here on.
-      const due = Date.parse(
-        stop.estimatedDeparture ?? stop.scheduledDeparture ?? stop.scheduledArrival ?? '',
-      );
-      if (Number.isFinite(due) && Date.now() - due > STALE_MS) {
-        markFired(alert.tripId, alert.stopId);
-        continue;
-      }
-
-      const name = alert.stopName.replace(/\s+GO(\s+Bus)?$/i, '');
-      const service = trip.routeName ?? 'Your train';
-      void deliverAlert(
-        `Arriving at ${name}`,
-        stop.status === 'current'
-          ? `${service} ${trip.tripNumber ?? ''} is at ${name} now.`.replace('  ', ' ')
-          : `${service} ${trip.tripNumber ?? ''} has reached ${name}.`.replace('  ', ' '),
-        // The tag the server pushes under, so a rider watching the screen when
-        // the push lands sees one notification replaced, never two.
-        `arrival-${trip.tripNumber ?? alert.tripId}-${alert.stopId}`,
-        `/trips/${encodeURIComponent(trip.id)}`,
-      );
-      markFired(alert.tripId, alert.stopId);
-      // Told here, so the phone need not buzz about it again from the server.
-      if (alert.tripNumber) void unregisterWatch('arrival', alert.tripNumber, alert.stopId);
-    }
-  }, [trip, alerts, markFired]);
+  const timer = setInterval(look, EVERY_MS);
+  const soon = setTimeout(look, 2000);
+  document.addEventListener('visibilitychange', look);
+  navigator.serviceWorker?.addEventListener('message', onPush);
+  navigator.serviceWorker?.startMessages?.();
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+    clearTimeout(soon);
+    document.removeEventListener('visibilitychange', look);
+    navigator.serviceWorker?.removeEventListener('message', onPush);
+  };
 }
 
 /**

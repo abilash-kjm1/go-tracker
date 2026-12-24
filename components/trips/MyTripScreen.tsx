@@ -6,10 +6,10 @@ import { Roll } from '@/components/ui/Roll';
 import { JourneyLine } from './JourneyLine';
 import { EmptyState, Skeleton } from '@/components/ui/primitives';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
-import { useActiveTrip, useWakeLock } from '@/lib/client/activeTrip';
+import { alightService, useActiveTrip, useWakeLock } from '@/lib/client/activeTrip';
 import { fixAgeMs, isStaleFix } from '@/lib/transit/liveness';
 import { formatAge } from '@/lib/transit/time';
-import { useStopAlertWatcher, useStopAlerts } from '@/lib/client/stopAlerts';
+import { useStopAlerts } from '@/lib/client/stopAlerts';
 import { legSpan, stopsToGo } from '@/lib/client/tripProgress';
 import { useCurrentLeg } from '@/lib/client/useCurrentLeg';
 import { useTicker } from '@/lib/client/useTransit';
@@ -67,7 +67,6 @@ export function MyTripScreen() {
   const { leg, legIndex, steer, data: detail, meta, freshness, loading } = useCurrentLeg(trip);
 
   const stopAlerts = useStopAlerts(leg?.tripId);
-  useStopAlertWatcher(detail ?? null, stopAlerts.alerts, stopAlerts.markFired);
 
   if (ready && !trip) {
     return (
@@ -273,12 +272,22 @@ export function MyTripScreen() {
       ) : null}
       {stopAlerts.permission === 'granted' ? (
         <p className="mt-3 rounded-2xl border px-4 py-3 text-tiny text-muted hairline bg-[var(--bg-elevated)]">
-          {stopAlerts.armedCount} alert{stopAlerts.armedCount === 1 ? '' : 's'} set on this leg.{' '}
+          {stopAlerts.armedStopIds.has(leg.alightStopId) ? (
+            <>
+              You will be told 5 minutes before{' '}
+              <strong className="font-semibold text-[var(--fg)]">
+                {leg.alightStopName.replace(/\s+GO(\s+Bus)?$/i, '')}
+              </strong>
+              , and again when it is time to {finalLeg ? 'get off' : 'change'}.
+            </>
+          ) : (
+            'Tap the bell beside a stop to be told 5 minutes before it, and again when it is next.'
+          )}
           {stopAlerts.pageOnlyCount
-            ? 'Keep GO Tracker open to get them: the server has not accepted them.'
+            ? ' Keep GO Tracker open for that: the server has not accepted it.'
             : stopAlerts.armedCount
-              ? 'These reach you with the phone locked, and so does a change of platform.'
-              : 'Tap the bell beside a stop to add one.'}
+              ? ' It works with the phone locked, and so does a change of platform.'
+              : ''}
         </p>
       ) : null}
 
@@ -287,7 +296,12 @@ export function MyTripScreen() {
           trip={detail}
           now={now}
           armedStopIds={stopAlerts.armedStopIds}
-          onToggleAlert={stopAlerts.toggle}
+          onToggleAlert={(stopId, stopName, service) =>
+            stopAlerts.toggle(stopId, stopName, {
+              ...service,
+              ...(stopId === leg.alightStopId ? alightService(leg, finalLeg) : null),
+            })
+          }
           plain
         />
       ) : (

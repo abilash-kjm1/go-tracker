@@ -35,38 +35,22 @@ const leg = (boardStopId: string, alightStopId: string) => ({
 describe('autoAlertsForLeg', () => {
   const line = ['UN', 'EX', 'MI', 'LO', 'PO', 'CL', 'OA', 'BO'];
 
-  it('warns twice before the destination, then on arrival', () => {
-    const alerts = autoAlertsForLeg(trip(line), leg('UN', 'OA'), true);
-    expect(alerts.map((a) => a.stopId)).toEqual(['PO', 'CL', 'OA']);
+  // It used to be three stops, a notification each, all worded alike.
+  it('sets one alert, on the stop the rider gets off at', () => {
+    expect(autoAlertsForLeg(trip(line), leg('UN', 'OA'), true)).toMatchObject([
+      { stopId: 'OA', role: 'alight', boardStopId: 'UN' },
+    ]);
   });
 
-  it('gives a connection one warning and the change itself', () => {
-    const alerts = autoAlertsForLeg(trip(line), leg('UN', 'OA'), false);
-    expect(alerts.map((a) => a.stopId)).toEqual(['CL', 'OA']);
+  it('knows a change from an arrival, and what it is a change to', () => {
+    const [alert] = autoAlertsForLeg(trip(line), { ...leg('UN', 'OA'), then: '4:39 p.m. 18 bus' }, false);
+    expect(alert).toMatchObject({ stopId: 'OA', role: 'change', then: '4:39 p.m. 18 bus' });
   });
 
-  // The bug these exist for: on a short leg, "two stops before the
-  // destination" can be the platform the rider is standing on.
-  it('never alerts for the stop the rider boards at', () => {
-    const alerts = autoAlertsForLeg(trip(line), leg('CL', 'OA'), true);
-    expect(alerts.map((a) => a.stopId)).toEqual(['OA']);
-    expect(alerts.map((a) => a.stopId)).not.toContain('CL');
-  });
-
-  it('never alerts for a stop the train passed before they got on', () => {
-    const alerts = autoAlertsForLeg(trip(line), leg('PO', 'OA'), true);
-    expect(alerts.map((a) => a.stopId)).toEqual(['CL', 'OA']);
-    expect(alerts.map((a) => a.stopId)).not.toContain('MI');
-  });
-
-  it('gives a single-stop hop exactly one alert', () => {
-    const alerts = autoAlertsForLeg(trip(line), leg('OA', 'BO'), true);
-    expect(alerts.map((a) => a.stopId)).toEqual(['BO']);
-  });
-
-  it('still warns twice when there is room to', () => {
-    const alerts = autoAlertsForLeg(trip(line), leg('UN', 'BO'), true);
-    expect(alerts).toHaveLength(3);
+  it('goes by the call after the one they board at', () => {
+    const loop = trip(['UN', 'EX', 'UN', 'MI']);
+    loop.stops[2].scheduledArrival = loop.stops[2].scheduledDeparture = '2026-10-18T10:00:00.000Z';
+    expect(autoAlertsForLeg(loop, leg('EX', 'UN'), true)[0].departsAt).toBe('2026-10-18T10:00:00.000Z');
   });
 
   it('says nothing about a destination that is not on this trip', () => {

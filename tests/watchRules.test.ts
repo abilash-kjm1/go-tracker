@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { decidePlatform } from '@/lib/transit/platformRules';
-import { decideArrival, watchKey } from '@/lib/transit/watchRules';
+import { watchKey } from '@/lib/transit/watchRules';
 import type { TripDetail, TripStopTime } from '@/lib/transit/types';
 
 const NOW = Date.parse('2026-12-23T18:00:00Z');
@@ -43,65 +43,6 @@ describe('watchKey', () => {
   });
 });
 
-describe('decideArrival', () => {
-  it('does not say Burlington is next while the bus is still in Niagara Falls', () => {
-    expect(decideArrival(watch(55), trip('next', 55), NOW)).toEqual({ do: 'wait' });
-  });
-
-  it('speaks up a few minutes out', () => {
-    expect(decideArrival(watch(3), trip('next', 3), NOW)).toEqual({ do: 'send', say: 'near', minutes: 3 });
-  });
-
-  it('goes by the vehicle when it is early', () => {
-    const early = trip('next', 12, {
-      vehicle: { latitude: 43.345, longitude: -79.81 } as unknown as TripDetail['vehicle'],
-    });
-    expect(decideArrival(watch(12), early, NOW)).toMatchObject({ do: 'send', say: 'near' });
-  });
-
-  it('counts the delay, and waits for a late vehicle however late it is', () => {
-    const late = { delaySeconds: 40 * 60 };
-    expect(decideArrival(watch(-20), trip('next', -20, late), NOW)).toEqual({ do: 'wait' });
-    expect(decideArrival(watch(-20), trip('upcoming', -20, late), NOW)).toEqual({ do: 'wait' });
-    expect(decideArrival(watch(-37), trip('next', -37, late), NOW)).toMatchObject({ say: 'near' });
-  });
-
-  it('says so at the stop, and just after it, but not long after', () => {
-    expect(decideArrival(watch(0), trip('current', 0), NOW)).toEqual({ do: 'send', say: 'here' });
-    expect(decideArrival(watch(-2), trip('departed', -2), NOW)).toEqual({ do: 'send', say: 'passed' });
-    expect(decideArrival(watch(-9), trip('departed', -9), NOW)).toEqual({ do: 'expire' });
-  });
-
-  describe('with no live position', () => {
-    // Without a position the page can only mark a stop departed by the clock.
-    const dark = (due: number) =>
-      trip(due < 0 ? 'departed' : 'upcoming', due, {
-        vehicle: null,
-        stops: trip(due < 0 ? 'departed' : 'upcoming', due).stops.slice(1),
-      });
-
-    it('falls back to the timetable, and never claims to have seen it', () => {
-      expect(decideArrival(watch(10), dark(10), NOW)).toEqual({ do: 'wait' });
-      expect(decideArrival(watch(1), dark(1), NOW)).toEqual({ do: 'send', say: 'due' });
-      expect(decideArrival(watch(-1), dark(-1), NOW)).toEqual({ do: 'send', say: 'due' });
-      expect(decideArrival(watch(-30), dark(-30), NOW)).toEqual({ do: 'expire' });
-    });
-
-    it('rides out a short gap in the feed, then remembers how late it was', () => {
-      const blip = { at: NOW - 2 * 60_000, delaySeconds: 1800 };
-      expect(decideArrival(watch(-1), dark(-1), NOW, blip)).toEqual({ do: 'wait' });
-      const gone = { at: NOW - 11 * 60_000, delaySeconds: 1800 };
-      expect(decideArrival(watch(-1), dark(-1), NOW, gone)).toEqual({ do: 'wait' });
-      expect(decideArrival(watch(-29), dark(-29), NOW, gone)).toEqual({ do: 'send', say: 'due' });
-    });
-  });
-
-  it('lets go of a trip that no longer exists', () => {
-    expect(decideArrival(watch(5), null, NOW)).toEqual({ do: 'wait' });
-    expect(decideArrival(watch(-11), null, NOW)).toEqual({ do: 'expire' });
-  });
-});
-
 describe('decidePlatform', () => {
   it('sends the platform once it is posted', () => {
     expect(decidePlatform(watch(20), {}, NOW)).toEqual({ do: 'wait' });
@@ -127,6 +68,8 @@ describe('decidePlatform', () => {
 /** The whole pass, with only GO and the push service stood in for. */
 describe('the tick', () => {
   const sent: string[] = [];
+  const pushes: Array<Record<string, unknown>> = [];
+  let due = 3;
   const popups: unknown[] = [];
   let signed = false;
   let platform = 'Platform 2';
@@ -134,6 +77,8 @@ describe('the tick', () => {
     signed = false;
     platform = 'Platform 2';
     popups.length = 0;
+    pushes.length = 0;
+    due = 3;
     vi.useFakeTimers({ toFake: ['Date'], now: NOW });
     sent.length = 0;
     vi.resetModules();
@@ -147,6 +92,7 @@ describe('the tick', () => {
           if (!signed) throw Object.assign(new Error('unsigned'), { statusCode: 401 });
           sent.push(JSON.parse(body).title);
           popups.push(JSON.parse(body).popup);
+          pushes.push(JSON.parse(body));
         },
       },
     }));
@@ -160,7 +106,7 @@ describe('the tick', () => {
     }));
     vi.doMock('@/lib/transit/provider', () => ({
       getProvider: async () => ({
-        getTrip: async () => trip('next', 3),
+        getTrip: async () => trip('next', due),
         getAlerts: async () => [],
         getDepartures: async () => [
           { tripNumber: '16421', vehicleType: 'bus', platform },
@@ -202,13 +148,42 @@ describe('the tick', () => {
     await addWatch({ ...union, tripNumber: '1619' });
 
     await runPlatformTick(NOW);
-    expect(sent.sort()).toEqual(['🔔 BURLINGTON IS NEXT', '🔔 BURLINGTON IS NEXT', '🟢 PLATFORM 2']);
+    expect(sent.sort()).toEqual(['🔴 NEXT STOP: BURLINGTON', '🔴 NEXT STOP: BURLINGTON', '🟢 GO TO PLATFORM 2']);
 
     vi.setSystemTime(NOW + 60_000);
     await runPlatformTick(NOW + 60_000);
     expect(sent).toHaveLength(3);
     // The bus has its platform and stays watched: it may yet be moved.
     expect((await listWatches()).map((w) => w.value.tripNumber).sort()).toEqual(['1619', '16421']);
+  });
+
+  it('says a stop twice: five minutes out, and when it is time to get off', async () => {
+    const { addWatch, dropWatch, listWatches, runPlatformTick } = await import('@/lib/transit/platformWatch');
+    const subscription = {
+      endpoint: `https://web.push.apple.com/${'Q'.repeat(180)}`,
+      keys: { p256dh: 'B'.repeat(87), auth: 'A'.repeat(22) },
+    };
+    const stop = { subscription, kind: 'arrival' as const, stopId: 'BU', stopName: 'Burlington GO', tripId: 't', tripNumber: '1', role: 'alight' as const, departsAt: at(8), createdAt: NOW };
+    await addWatch(stop);
+    // The bus keeps time: eight minutes out, then one less every minute.
+    for (let n = 0; n <= 8; n++) {
+      vi.setSystemTime(NOW + n * 60_000);
+      due = 8;
+      await runPlatformTick(NOW + n * 60_000);
+    }
+    expect(sent).toEqual(['🟡 5 MIN TO BURLINGTON', '🔴 GET OFF NEXT: BURLINGTON']);
+    // The one that matters is a new notification, and clears the first away.
+    expect(pushes[1].tag).not.toBe(pushes[0].tag);
+    expect(pushes[1]).toMatchObject({ replaces: pushes[0].tag, loud: true });
+    expect(await listWatches()).toEqual([]);
+
+    // Turned off after the first word means no second one.
+    vi.setSystemTime(NOW + 3 * 60_000);
+    await addWatch(stop);
+    await runPlatformTick(NOW + 3 * 60_000);
+    await dropWatch(subscription.endpoint, '1', 'BU', 'arrival');
+    await runPlatformTick(NOW + 6 * 60_000);
+    expect(sent).toHaveLength(3);
   });
 
   it('says so when a platform is changed, and only then', async () => {
@@ -230,7 +205,7 @@ describe('the tick', () => {
     platform = 'Platform 14';
     await minute(2);
     await minute(3);
-    expect(sent).toEqual(['⚠️ NOW PLATFORM 14, NOT 2']);
+    expect(sent).toEqual(['⚠️ PLATFORM CHANGED: NOW 14']);
     expect(popups).toEqual([expect.objectContaining({ say: 'changed', platform: 'Platform 14', from: 'Platform 2', stopId: 'UN' })]);
 
     // Turned off is off, whatever happens to the platform.

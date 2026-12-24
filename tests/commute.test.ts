@@ -251,8 +251,11 @@ describe('how it reads', () => {
 
   it('leads with the new platform', () => {
     const message = commuteMessage(plan, { ...base, state: 'ontime', platform: 'Platform 5' }, 'Platform 3');
-    expect(message.title).toBe('⚠️ NOW PLATFORM 5, NOT 3');
-    expect(message.body).toBe('Burlington · the 7:10 to Union Station leaves at 7:10 a.m.');
+    expect(message.title).toBe('⚠️ PLATFORM CHANGED: NOW 5');
+    expect(message.body).toBe(
+      '👉 Go to Platform 5, not Platform 3.\n🚉 The 7:10 to Union Station leaves Burlington at 7:10 a.m.',
+    );
+    expect(message).toMatchObject({ loud: true, replaces: commuteMessage(plan, { ...base, state: 'ontime' }).tag });
     expect(message.popup).toMatchObject({ say: 'changed', platform: 'Platform 5', from: 'Platform 3' });
     expect(commuteMessage(plan, { ...base, state: 'ontime', platform: 'Platform 5' }).popup).toBeUndefined();
   });

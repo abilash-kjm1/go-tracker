@@ -65,6 +65,10 @@ export interface WatchTarget {
   departsAt: string;
   /** The platform already on screen, when watching for it to change. */
   platform?: string;
+  /** For a stop: why they want it, where they board, and what they change to. */
+  role?: 'alight' | 'change' | 'mark';
+  boardStopId?: string;
+  then?: string;
 }
 
 /**

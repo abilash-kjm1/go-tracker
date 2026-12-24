@@ -239,17 +239,17 @@ describe('service worker: what it leaves alone', () => {
 /** In the app if it is open, on the lock screen if it is not, and never neither. */
 describe('a platform change', () => {
   const news = {
-    title: '⚠️ NOW PLATFORM 5, NOT 12',
+    title: '⚠️ PLATFORM CHANGED: NOW 5',
     body: 'Union',
     tag: 'platform-1639-UN',
     popup: { say: 'changed', platform: 'Platform 5', from: 'Platform 12' },
   };
   const got: unknown[] = [];
-  const page = (visibilityState: string, answers = true) => ({
+  const page = (visibilityState: string, answers: string | false = 'shown') => ({
     visibilityState,
     postMessage: (data: unknown, [port]: MessagePort[]) => {
       got.push(data);
-      if (answers) port.postMessage('shown');
+      if (answers) port.postMessage(answers);
       port.close();
     },
   });
@@ -277,6 +277,39 @@ describe('a platform change', () => {
     const sw = loadServiceWorker({ pages: [page('visible', false)] });
     await sw.push(news);
     expect(sw.notifications).toMatchObject([{ open: true }]);
+  });
+
+  describe('and a stop alert', () => {
+    const last = {
+      title: '🔴 GET OFF NEXT: BURLINGTON',
+      body: '',
+      tag: 'stop-t-BU-last',
+      replaces: 'stop-t-BU-soon',
+      loud: true,
+      popup: { kind: 'stop', step: 'next' },
+    };
+
+    // An open phone may be on a lap, with nobody looking at it.
+    it('sounds even with the app on screen', async () => {
+      const sw = loadServiceWorker({ pages: [page('visible')] });
+      await sw.push(last);
+      expect(got).toEqual([{ type: 'gotracker:stop', popup: last.popup }]);
+      expect(sw.notifications).toMatchObject([{ options: { renotify: true }, open: true }]);
+      expect(sw.notifications[0].options.silent).toBeUndefined();
+    });
+
+    it('does not sound twice when the app has already said it', async () => {
+      const sw = loadServiceWorker({ pages: [page('visible', 'known')] });
+      await sw.push(last);
+      expect(sw.notifications).toMatchObject([{ options: { silent: true }, open: false }]);
+    });
+
+    it('clears "5 minutes" away when it is time to get off', async () => {
+      const sw = loadServiceWorker();
+      await sw.push({ ...last, title: '🟡 5 MIN', tag: last.replaces, replaces: undefined });
+      await sw.push(last);
+      expect(sw.notifications.map((n) => n.open)).toEqual([false, true]);
+    });
   });
 
   it('leaves every other alert a notification', async () => {

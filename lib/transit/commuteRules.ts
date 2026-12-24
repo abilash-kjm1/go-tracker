@@ -1,4 +1,4 @@
-import { type PlatformTold, platformMoved, platformTitle, platformTold } from './platformRules';
+import { type PlatformTold, endOnce, platformMessage, platformMoved, platformTold } from './platformRules';
 import { formatClockParts, torontoParts, zonedToInstant } from './time';
 import type { Departure, Journey, VehicleType } from './types';
 
@@ -381,24 +381,29 @@ export function commuteMessage(
       : null;
   const late = check.delayMinutes >= LATE_MINUTES ? `, ${check.delayMinutes} min late` : '';
 
+  const service = `${clock(check.departs)} to ${shortName(plan.toName)}`;
+  const tag = `commute-${plan.id}`;
+
   return {
-    title: news ? platformTitle(news) : words.title,
-    body: endOnce(
-      news
-        ? `${from} · the ${clock(check.departs)} to ${shortName(plan.toName)} leaves at ${clockFull(check.expected)}${late}.${missed}`
-        : `${words.body}${running(check.state) ? `${missed}${moved}` : ''}`,
-    ),
+    ...(news
+      ? platformMessage(news, {
+          where: from,
+          service,
+          detail: `🚉 The ${service} leaves ${from} at ${clockFull(check.expected)}${late}.${missed}`,
+        })
+      : { title: words.title, body: endOnce(`${words.body}${running(check.state) ? `${missed}${moved}` : ''}`) }),
     url,
+    loud: Boolean(news),
     popup: news
-      ? { ...news, where: from, service: `${clock(check.departs)} to ${shortName(plan.toName)}`, url, tripId: check.tripId }
+      ? { ...news, where: from, service, url, tag: `${tag}-platform`, tripId: check.tripId }
       : undefined,
-    // One per commute, so a correction replaces what it corrects.
-    tag: `commute-${plan.id}`,
+    // One per commute, so a correction replaces what it corrects. A changed
+    // platform goes up as a new one, to be sure of being heard, and each clears
+    // the other away.
+    tag: news ? `${tag}-platform` : tag,
+    replaces: news ? tag : `${tag}-platform`,
   };
 }
-
-/** "7:10 a.m." brings its own full stop. A sentence ending in one needs no other. */
-export const endOnce = (text: string) => text.replace(/\.\.(?=\s|$)/g, '.');
 
 /** "07:10" in Toronto, whatever the phone's own clock is set to. */
 export function wallClock(iso: string): string {

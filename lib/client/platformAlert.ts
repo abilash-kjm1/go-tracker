@@ -6,9 +6,12 @@ import {
   type PlatformTold,
   type PlatformView,
   decidePlatform,
+  platformMessage,
+  platformTags,
   platformTold,
 } from '@/lib/transit/platformRules';
 import { formatClock } from '@/lib/transit/time';
+import { notify } from './notify';
 import { pushSupported, registerWatch, unregisterWatch } from './pushWatch';
 
 /**
@@ -183,17 +186,20 @@ export function watchPlatforms(show: (news: PlatformPopupData) => void): () => v
         if (action.do === 'expire') forget(new Set([idOf(watch)]));
         if (action.do !== 'send') continue;
         const { do: _, ...said } = action;
+        const tags = platformTags(said, watch.tripNumber, watch.stopId, watch.told);
         const news: PlatformPopupData = {
           ...said,
           where: tidy(watch.stopName),
           service: `${watch.service ?? `service ${watch.tripNumber}`} at ${formatClock(watch.departsAt)}`,
           url: watch.tripId ? `/trips/${encodeURIComponent(watch.tripId)}` : `/stations/${watch.stopId}`,
+          tag: tags.tag,
           tripId: watch.tripId,
           tripNumber: watch.tripNumber,
           stopId: watch.stopId,
         };
         settle(watch, news);
         show(news);
+        void notify({ ...platformMessage(news, news), ...tags, url: news.url });
       }
     } catch {
       // Offline or upstream trouble; there is another look in half a minute.
@@ -205,14 +211,15 @@ export function watchPlatforms(show: (news: PlatformPopupData) => void): () => v
   const onPush = (event: MessageEvent) => {
     if (event.data?.type !== 'gotracker:platform') return;
     const news = event.data.popup as PlatformPopupData;
-    const watch = read().find((w) => idOf(w) === idOf(news));
+    // A commute's push names the train and not the stop.
+    const watch = read().find((w) => (news.stopId ? idOf(w) === idOf(news) : w.tripId === news.tripId));
     // Already up on this screen, or already seen on it.
     const known = news.say !== 'cancelled' && watch?.told?.platform === news.platform;
     if (!known) {
       if (watch) settle(watch, news);
       show(news);
     }
-    event.ports[0]?.postMessage('shown');
+    event.ports[0]?.postMessage(known ? 'known' : 'shown');
   };
 
   const timer = setInterval(look, EVERY_MS);

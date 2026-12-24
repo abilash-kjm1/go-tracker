@@ -5,15 +5,16 @@ import { armAlerts, clearAlertsForTrips, type StopAlert } from './stopAlerts';
 import { ensureSubscription } from './pushWatch';
 import { armPlatforms, clearTripPlatforms } from './platformAlert';
 import { serviceName } from '@/lib/transit/platformRules';
+import { formatClock } from '@/lib/transit/time';
+import { legSpan } from './tripProgress';
 import type { Journey, TripDetail } from '@/lib/transit/types';
 
 /**
  * The journey the rider is on right now. One at a time, kept on this device.
  *
- * Starting a trip arms its alerts automatically: two stops before where you get
- * off, the stop before, the stop itself, and — on a journey with a change — the
- * stop before the interchange, because missing a change costs more than missing
- * the end of the line. The platform at each stop it boards at is watched too.
+ * Starting a trip arms its alerts automatically: every stop the rider gets off
+ * at, to change or for good, said twice. The platform at each stop it boards at
+ * is watched too.
  */
 
 const KEY = 'gotracker:active-trip:v1';
@@ -24,6 +25,8 @@ export interface TripLeg {
   boardStopName: string;
   alightStopId: string;
   alightStopName: string;
+  /** What they change to there, when they do: "4:39 p.m. 18 bus". */
+  then?: string;
 }
 
 export interface ActiveTrip {
@@ -103,40 +106,45 @@ export function legsFromJourney(
         boardStopName: leg.stopName,
         alightStopId,
         alightStopName,
+        then: next
+          ? `${formatClock(next.scheduledTime)} ${serviceName(next.serviceCode ?? next.routeCode, next.vehicleType, next.tripNumber ?? '')}`.trim()
+          : undefined,
       },
     ];
   });
 }
 
 /**
- * Which stops to warn about on one leg: the alighting stop and the two before
- * it for the final leg, or the interchange and the one before it for a leg that
- * ends in a change.
+ * The stop to warn about on one leg: the one they get off at.
+ *
+ * It used to be that and the two before it, a notification each. Three stops
+ * named one after another, all in the same words, left the rider to work out
+ * which of them was theirs. The one stop is said twice now instead, and the
+ * first time says how many come before it.
  */
 export function autoAlertsForLeg(trip: TripDetail, leg: TripLeg, isFinalLeg: boolean): StopAlert[] {
-  const index = trip.stops.findIndex((s) => s.stopId === leg.alightStopId);
-  if (index < 0) return [];
-  const board = trip.stops.findIndex((s) => s.stopId === leg.boardStopId);
-  const wanted = isFinalLeg ? [index - 2, index - 1, index] : [index - 1, index];
-  return wanted
-    // Two stops before the destination can be the stop the rider is standing
-    // on, or one they passed before boarding. On a short leg that meant being
-    // told "arriving at Union" while waiting at Union — a notification that
-    // could only ever be noise.
-    .filter((i) => i >= 0 && i < trip.stops.length && (board < 0 || i > board))
-    .map((i) => {
-      const stop = trip.stops[i];
-      return {
-        tripId: leg.tripId,
-        stopId: stop.stopId,
-        stopName: stop.stopName,
-        // Carried so the server can watch this stop while the phone is in a
-        // pocket; an alert without them could only ever fire with the app open.
-        tripNumber: trip.tripNumber,
-        departsAt: stop.estimatedDeparture ?? stop.scheduledArrival ?? stop.scheduledDeparture,
-      };
-    });
+  const stop = trip.stops[legSpan(trip.stops, leg).alight];
+  if (!stop) return [];
+  return [
+    {
+      tripId: leg.tripId,
+      stopId: stop.stopId,
+      stopName: stop.stopName,
+      // Carried so the server can watch this stop while the phone is in a
+      // pocket; an alert without them could only ever fire with the app open.
+      tripNumber: trip.tripNumber,
+      departsAt: stop.estimatedDeparture ?? stop.scheduledArrival ?? stop.scheduledDeparture,
+      ...alightService(leg, isFinalLeg),
+    },
+  ];
 }
+
+/** What an alert on the stop a leg ends at should say about it. */
+export const alightService = (leg: TripLeg, isFinalLeg: boolean) => ({
+  role: isFinalLeg ? ('alight' as const) : ('change' as const),
+  boardStopId: leg.boardStopId,
+  then: isFinalLeg ? undefined : leg.then,
+});
 
 /** Arms the default alerts for every leg, fetching each leg's stop list. */
 async function armJourneyAlerts(legs: TripLeg[]) {

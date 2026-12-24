@@ -17,7 +17,7 @@ import {
 import dynamic from 'next/dynamic';
 import { JourneyLine } from './JourneyLine';
 import { useFavorites } from '@/lib/client/favorites';
-import { useStopAlertWatcher, useStopAlerts } from '@/lib/client/stopAlerts';
+import { useStopAlerts } from '@/lib/client/stopAlerts';
 import { useLiveTrip } from '@/lib/client/useLiveTrip';
 import { useTicker, useTransit } from '@/lib/client/useTransit';
 import type { TransitAlert, TripDetail } from '@/lib/transit/types';
@@ -37,7 +37,6 @@ export function TripScreen({ tripId }: { tripId: string }) {
   // Alerts are filtered to this trip's own route, so the page only shows
   // disruptions that actually affect this journey.
   const stopAlerts = useStopAlerts(tripId);
-  useStopAlertWatcher(trip ?? null, stopAlerts.alerts, stopAlerts.markFired);
 
   const { data: alerts } = useTransit<TransitAlert[]>('/api/transit/alerts', {
     intervalMs: 60_000,
@@ -179,7 +178,8 @@ function StopAlertBar({
   if (armedCount === 0) {
     return (
       <p className="mt-3 rounded-2xl border px-4 py-3 text-small text-muted hairline bg-[var(--bg-elevated)]">
-        Tap the bell beside a stop to be told when this {vehicleWord(vehicleType)} reaches it.
+        Tap the bell beside a stop to be told when this {vehicleWord(vehicleType)} is 5 minutes away, and
+        again when it is the next stop.
       </p>
     );
   }

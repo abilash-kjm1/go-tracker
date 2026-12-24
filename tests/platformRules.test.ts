@@ -3,7 +3,8 @@ import {
   type PlatformTold,
   decidePlatform,
   platformMoved,
-  platformTitle,
+  platformMessage,
+  platformTags,
   platformTold,
   samePlatform,
   serviceName,
@@ -102,12 +103,35 @@ it('remembers every platform given up', () => {
   expect(platformMoved(second, 'Platform 3', NOW + MIN)).toBe(false);
 });
 
+// Under one tag a phone may swap the text without a sound.
+it('is a new notification each time, and clears the last away', () => {
+  const posted = platformTags({ say: 'posted', platform: 'Platform 12' }, '1639', 'UN');
+  const moved = platformTags({ say: 'changed', platform: 'Platforms 7 & 8', from: 'Platform 12' }, '1639', 'UN');
+  expect(posted.replaces).toBeUndefined();
+  expect(moved.tag).not.toBe(posted.tag);
+  expect(moved.replaces).toBe(posted.tag);
+  expect(platformTags({ say: 'cancelled' }, '1639', 'UN', told('Platform 12')).replaces).toBe(posted.tag);
+});
+
 it('reads on a lock screen', () => {
-  expect(platformTitle({ say: 'posted', platform: 'Platform 12' })).toBe('🟢 PLATFORM 12');
-  expect(platformTitle({ say: 'changed', platform: 'Platform 5', from: 'Platform 12' })).toBe('⚠️ NOW PLATFORM 5, NOT 12');
-  expect(platformTitle({ say: 'changed', platform: 'Platforms 7 & 8', from: 'Platform 3' })).toBe(
-    '⚠️ NOW PLATFORMS 7 & 8, NOT 3',
-  );
+  const train = { where: 'Union', service: 'LW 1639 at 4:39 p.m.' };
+  expect(platformMessage({ say: 'posted', platform: 'Platform 12' }, train)).toMatchObject({
+    title: '🟢 GO TO PLATFORM 12',
+    body: '🚆 LW 1639 at 4:39 p.m. from Union\n🔔 You will be told if it changes.',
+  });
+  expect(platformMessage({ say: 'changed', platform: 'Platform 5', from: 'Platform 12' }, train)).toMatchObject({
+    title: '⚠️ PLATFORM CHANGED: NOW 5',
+    body: '👉 Go to Platform 5, not Platform 12.\n🚆 LW 1639 at 4:39 p.m. from Union',
+  });
+  const bus = { where: 'Union', service: '21C bus at 4:39 p.m.' };
+  expect(platformMessage({ say: 'changed', platform: 'Platforms 7 & 8', from: 'Platform 3' }, bus)).toMatchObject({
+    title: '⚠️ PLATFORM CHANGED: NOW 7 & 8',
+    body: expect.stringContaining('🚌 21C bus'),
+  });
+  expect(platformMessage({ say: 'cancelled' }, train)).toMatchObject({
+    title: '❌ CANCELLED: LW 1639 AT 4:39 P.M.',
+    body: expect.stringContaining('not running from Union'),
+  });
   expect(serviceName('LW', 'train', '1639')).toBe('LW 1639');
   expect(serviceName('21C', 'bus', '16421')).toBe('21C bus');
 });

@@ -229,7 +229,7 @@ export async function commuteOptions(
 
 type Send = (
   subscription: PushSubscriptionRecord,
-  payload: { title: string; body: string; url: string; tag: string; popup?: PlatformPopupData },
+  payload: ReturnType<typeof commuteMessage> & { popup?: PlatformPopupData },
 ) => Promise<'sent' | 'gone' | 'failed'>;
 
 /** Tell everybody whose usual trip is coming up how it is doing. */

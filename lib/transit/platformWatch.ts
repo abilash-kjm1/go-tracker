@@ -9,18 +9,23 @@ import {
   type PlatformTold,
   TOO_EARLY_MS,
   decidePlatform,
-  platformTitle,
+  platformMessage,
+  platformTags,
   platformTold,
 } from './platformRules';
 import { type StopBoards, loadStopBoards, platformView } from './platformView';
 import type { TripDetail } from './types';
 import {
   type LastSeen,
-  type WatchKind,
-  decideArrival,
+  type StopPopupData,
+  type StopRole,
+  decideStop,
   isPlaced,
-  watchKey,
-} from './watchRules';
+  replacesTag,
+  stopMessage,
+  stopNews,
+} from './stopRules';
+import { type WatchKind, watchKey } from './watchRules';
 import { durable, list, put, readOne, remove, writeOne } from '../server/store';
 import { deviceId, dropDevice } from './pushDevice';
 import {
@@ -42,9 +47,8 @@ import { dropTest, listTests, testExpired, testMessage } from './pushTest';
  * stays until the train has gone, because a platform can be changed under
  * people already standing on it.
  *
- * `arrival` — a stop marked on a journey, so the train reaching it reaches you
- * too. It fires on approach where possible, because a notification as the doors
- * open is too late to be any use.
+ * `arrival` — a stop on a journey: the one the rider gets off at, or one they
+ * marked. Said twice, five minutes out and again when it is the next stop.
  *
  * A watch records one phone's interest in one trip at one stop; a tick from an
  * outside scheduler does the checking. Nothing is ever guessed: each fires only
@@ -129,6 +133,12 @@ export interface PlatformWatch {
    * the alert from. From here on only a different one is news.
    */
   told?: PlatformTold;
+  /** Arrival: why they want to know, where they board, and what they change to. */
+  role?: StopRole;
+  boardStopId?: string;
+  then?: string;
+  /** Arrival: the five-minute word has gone out, and the last one is still owed. */
+  soonAt?: number;
   createdAt: number;
   /** Delivery attempts that failed for a reason worth retrying. */
   attempts?: number;
@@ -278,17 +288,18 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
     const service = `${await serviceLabel(watch.tripNumber)} at ${clockAt(watch.departsAt)}`;
     const url = watch.tripId ? `/trips/${encodeURIComponent(watch.tripId)}` : `/stations/${watch.stopId}`;
     const { do: _, ...news } = action;
+    const tags = platformTags(news, watch.tripNumber, watch.stopId, watch.told);
     const sent = await sendPush(watch.subscription, {
-      title: platformTitle(news),
-      body: `${where} · ${service}${news.say === 'cancelled' ? ' is not running.' : ''}`,
+      ...platformMessage(news, { where, service }),
       url,
-      // One per train and stop, so the new platform replaces the wrong one.
-      tag: `platform-${watch.tripNumber}-${watch.stopId}`,
+      ...tags,
+      loud: true,
       popup: {
         ...news,
         where,
         service,
         url,
+        tag: tags.tag,
         tripNumber: watch.tripNumber,
         tripId: watch.tripId,
         stopId: watch.stopId,
@@ -313,7 +324,11 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
       }
       continue;
     }
-    const action = decideArrival(watch, trips.get(watch.tripId), now, lastSeen.get(watch.tripId));
+    const trip = trips.get(watch.tripId);
+    const seen = lastSeen.get(watch.tripId);
+    const { told: _, ...rest } = watch;
+    const ask = { ...rest, told: watch.soonAt ? ('soon' as const) : undefined };
+    const action = decideStop(ask, trip, now, seen);
     if (action.do === 'wait') continue;
     if (action.do === 'expire') {
       await remove(SET, entry.key);
@@ -321,31 +336,23 @@ export async function runPlatformTick(now = Date.now()): Promise<TickResult> {
       continue;
     }
 
-    const where = await stopLabel(watch);
-    const service = await serviceLabel(watch.tripNumber);
-    const shouted = where.toUpperCase();
-    const words = {
-      near: {
-        title: `🔔 ${shouted} IS NEXT`,
-        body: action.minutes
-          ? `${service} gets there in about ${action.minutes} min.`
-          : `${service} is almost there.`,
-      },
-      here: { title: `🚉 NOW AT ${shouted}`, body: `${service} is at ${where}.` },
-      passed: { title: `🚉 REACHED ${shouted}`, body: `${service} has just been there.` },
-      // Said as what it is. GO is not reporting this vehicle, so nobody knows
-      // where it is, and a rider dozing towards their stop still wants waking.
-      due: {
-        title: `🔔 ${shouted} IS DUE`,
-        body: `${service} is timed to be there about now. GO is not reporting its position.`,
-      },
-    }[action.say];
+    const news = stopNews({ ...ask, stopName: await stopLabel(watch) }, trip!, action, seen);
     const sent = await sendPush(watch.subscription, {
-      ...words,
-      url: `/trips/${encodeURIComponent(watch.tripId)}`,
-      tag: `arrival-${watch.tripNumber}-${watch.stopId}`,
-    });
+      ...stopMessage(news),
+      url: news.url,
+      tag: news.tag,
+      replaces: replacesTag(news),
+      loud: true,
+      icon: action.step === 'soon' ? '/icons/stop-soon.png' : '/icons/stop-now.png',
+      popup: news,
+      // "Get off next" ten minutes late is worse than nothing at all.
+    }, 150);
 
+    if (sent === 'sent' && action.step === 'soon') {
+      result.notified += 1;
+      await awaitArrival(entry.key, watch, now);
+      continue;
+    }
     await settleWatch(entry.key, watch, sent, result);
   }
 
@@ -365,6 +372,12 @@ async function keepWatching(
   // back then would leave an alert nobody can see to stop.
   if (!(await readOne(`${SET}:${key}`))) return;
   await put(SET, key, { ...watch, attempts: 0, told: platformTold(news.platform, watch.told, now) });
+}
+
+/** The five-minute word is out; the watch stays for the one that says get off. */
+async function awaitArrival(key: string, watch: PlatformWatch, now: number): Promise<void> {
+  if (!(await readOne(`${SET}:${key}`))) return;
+  await put(SET, key, { ...watch, attempts: 0, soonAt: now });
 }
 
 /** When each trip last had a live position. Lost with the instance, and only a help. */
@@ -524,7 +537,20 @@ export type SendOutcome = 'sent' | 'gone' | 'failed';
 
 async function sendPush(
   subscription: PushSubscriptionRecord,
-  payload: { title: string; body: string; url: string; tag: string; popup?: PlatformPopupData },
+  payload: {
+    title: string;
+    body: string;
+    url: string;
+    tag: string;
+    popup?: PlatformPopupData | StopPopupData;
+    /** Sounds even with the app on screen: the phone may be on a lap, seen by nobody. */
+    loud?: boolean;
+    /** The tag of the notification this one makes out of date. */
+    replaces?: string;
+    icon?: string;
+  },
+  /** Seconds a push service may go on trying for. */
+  ttl = 600,
 ): Promise<SendOutcome> {
   if (!pushConfigured()) return 'failed';
   try {
@@ -534,7 +560,7 @@ async function sendPush(
     // signature, every minute, without a word.
     configureWebPush();
     await webpush.sendNotification(subscription, JSON.stringify(payload), {
-      TTL: 600,
+      TTL: ttl,
       // Without this, a push service is free to hold the notification until
       // the phone next wakes on its own — which is how alerts end up arriving
       // in a batch the moment the app is opened, long after they mattered.
