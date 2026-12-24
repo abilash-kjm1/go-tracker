@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from 'next';
 import { Barlow, Barlow_Semi_Condensed } from 'next/font/google';
 import './globals.css';
+import { AUTHOR } from '@/components/ui/BuiltBy';
 import { AppShell } from '@/components/navigation/AppShell';
 import { ServiceWorker } from '@/components/ui/ServiceWorker';
 import { THEME_BOOTSTRAP } from '@/lib/client/theme';
@@ -25,6 +26,8 @@ export const metadata: Metadata = {
     'Live GO Train and GO Bus departures, delays and vehicle positions. An independent transit tracker.',
   manifest: '/manifest.webmanifest',
   applicationName: 'GO Tracker',
+  authors: [{ name: AUTHOR }],
+  creator: AUTHOR,
   appleWebApp: { capable: true, statusBarStyle: 'black-translucent', title: 'GO Tracker' },
   icons: {
     icon: [{ url: '/icons/icon.svg?v=2', type: 'image/svg+xml' }],

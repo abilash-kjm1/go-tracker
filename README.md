@@ -2,7 +2,7 @@
 
 An independent, real-time progressive web app for **GO Transit** (Metrolinx, Greater Toronto and Hamilton Area). Live train and bus positions, station departure boards with platform numbers, multi-leg journey planning, and push notifications that reach a locked phone.
 
-> Not operated by or affiliated with Metrolinx or GO Transit.
+> Built by **Abilash KJM**. Not operated by or affiliated with Metrolinx or GO Transit.
 
 ---
 
@@ -690,4 +690,4 @@ public/sw.js            service worker
 
 ## Licence and attribution
 
-Independent project. Transit data © Metrolinx, used from publicly available feeds. Basemap © OpenStreetMap contributors, tiles by VersaTiles. Not affiliated with or endorsed by Metrolinx or GO Transit.
+Built by Abilash KJM. Independent project. Transit data © Metrolinx, used from publicly available feeds. Basemap © OpenStreetMap contributors, tiles by VersaTiles. Not affiliated with or endorsed by Metrolinx or GO Transit.

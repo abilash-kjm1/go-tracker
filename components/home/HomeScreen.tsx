@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { BuiltBy } from '@/components/ui/BuiltBy';
 import { HomeCommute } from '@/components/commute/HomeCommute';
 import { SearchIcon, SearchOverlay } from '@/components/search/SearchOverlay';
 import { PlannerForm, PlannerResults, useTripPlanner } from '@/components/plan/TripPlanner';
@@ -302,7 +303,10 @@ export function HomeScreen({ featured = [] }: { featured?: TransitStop[] }) {
         </Link>
       </section>
 
-      <p className="mt-8 pb-4 text-center text-mini leading-relaxed text-faint">
+      <p className="mt-8 text-center text-small text-muted">
+        <BuiltBy />
+      </p>
+      <p className="mt-1 pb-4 text-center text-mini leading-relaxed text-faint">
         Independent app. Not operated by or affiliated with Metrolinx or GO Transit.
       </p>
 

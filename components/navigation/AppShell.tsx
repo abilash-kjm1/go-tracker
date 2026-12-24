@@ -9,6 +9,7 @@ import { useOnline } from '@/lib/client/useTransit';
 import { ActiveTripBar } from '@/components/trips/ActiveTripBar';
 import { VehicleGlyph } from '@/components/ui/primitives';
 import { AlertPopup } from '@/components/ui/AlertPopup';
+import { BuiltBy } from '@/components/ui/BuiltBy';
 import { SignalDangle } from '@/components/ui/SignalDangle';
 
 const NAV = [
@@ -59,6 +60,9 @@ export function AppShell({ children }: { children: ReactNode }) {
           );
         })}
         <div className="mt-auto px-3 text-mini leading-relaxed text-faint">
+          <p className="mb-1 text-small text-muted">
+            <BuiltBy />
+          </p>
           Independent app. Not operated by Metrolinx or GO Transit.
         </div>
       </aside>

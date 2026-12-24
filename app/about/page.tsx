@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Wordmark } from '@/components/navigation/AppShell';
+import { BuiltBy } from '@/components/ui/BuiltBy';
 import { getMeta } from '@/lib/transit/gtfs';
 
 export const metadata: Metadata = { title: 'About' };
@@ -18,6 +19,9 @@ export default async function AboutPage() {
       </header>
 
       <div className="space-y-4 text-body leading-relaxed text-muted">
+        <p>
+          <BuiltBy />
+        </p>
         <p>
           GO Tracker is an independent project. It is not operated by, endorsed by, or affiliated
           with Metrolinx or GO Transit.

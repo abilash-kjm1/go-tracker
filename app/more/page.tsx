@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { NotificationSettings } from '@/components/settings/NotificationSettings';
 import { SignalShortcutSettings } from '@/components/settings/SignalShortcutSettings';
+import { BuiltBy } from '@/components/ui/BuiltBy';
 import { ThemePicker } from '@/components/ui/ThemePicker';
 import { config } from '@/lib/transit/config';
 
@@ -86,7 +87,9 @@ export default function MorePage() {
         ) : null}
       </ul>
 
-      <div className="h-8" />
+      <p className="mt-6 pb-8 text-center text-small text-muted">
+        <BuiltBy />
+      </p>
     </div>
   );
 }
