@@ -308,7 +308,9 @@ async function planWithChanges({
         previous.alightSeconds * 1000 +
         (previous.alightStopId === last.boardStopId ? MIN_CONNECTION : MIN_CONNECTION_ACROSS_SITE) *
           60_000
-      : 0;
+      : // Nothing to change from, so the rider is ready now. This was 0, which
+        // is 1970: every train since morning counted as one they could catch.
+        earliest;
 
     const boardIds = new Set([last.boardStopId]);
     // Fixed to the original leg's own service day: computing it per day would
