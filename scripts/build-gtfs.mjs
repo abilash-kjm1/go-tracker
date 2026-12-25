@@ -11,6 +11,7 @@
  *   data/gtfs/routes.json
  *   data/gtfs/stops.json
  *   data/gtfs/lines.json
+ *   data/gtfs/fares.json
  *   data/gtfs/schedule/YYYYMMDD.json
  */
 import AdmZip from 'adm-zip';
@@ -426,6 +427,29 @@ async function main() {
   await writeFile(new URL('stops.json', OUT), JSON.stringify(stopOut));
   await writeFile(new URL('routes.json', OUT), JSON.stringify([...routeById.values()]));
   await writeFile(new URL('lines.json', OUT), JSON.stringify(lineOut));
+
+  /*
+    GO charges by zone: every stop is in one, and the feed prices every pair of
+    them. Kept in cents, so no sum is ever done on 9.7. A feed without its fare
+    tables must not stop a deploy, since the timetable matters more than a price.
+  */
+  const fares = { zones: {}, prices: {} };
+  if (zip.getEntry('fare_rules.txt') && zip.getEntry('fare_attributes.txt')) {
+    const cents = new Map(
+      csvRows(text('fare_attributes.txt'))
+        .filter((f) => f.currency_type === 'CAD' && Number(f.price) > 0)
+        .map((f) => [f.fare_id, Math.round(Number(f.price) * 100)]),
+    );
+    for (const s of stops) if (s.zone_id) fares.zones[s.stop_id] = s.zone_id;
+    for (const r of csvRows(text('fare_rules.txt'))) {
+      const price = cents.get(r.fare_id);
+      if (price) (fares.prices[r.origin_id] ??= {})[r.destination_id] = price;
+    }
+  }
+  const farePairs = Object.values(fares.prices).reduce((n, to) => n + Object.keys(to).length, 0);
+  if (!farePairs) console.warn('[gtfs] WARNING: no fares in this feed, so the app will show no prices');
+  await writeFile(new URL('fares.json', OUT), JSON.stringify(fares));
+  log(`fares: ${farePairs} zone pairs`);
 
   let written = 0;
   for (const date of dates) {

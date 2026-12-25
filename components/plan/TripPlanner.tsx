@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import clsx from 'clsx';
 import { JourneyCard } from './JourneyCard';
+import { FareCard } from '@/components/fares/FareCard';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { EmptyState, ModeIcon, Skeleton } from '@/components/ui/primitives';
 import { useActiveTrip } from '@/lib/client/activeTrip';
@@ -271,6 +272,10 @@ export function PlannerResults({ planner }: { planner: TripPlannerState }) {
         <p className="mb-2 rounded-xl bg-[var(--bg-sunken)] px-3 py-2 text-tiny text-muted">
           {meta.degraded}
         </p>
+      ) : null}
+
+      {data?.length ? (
+        <FareCard from={from!.id} to={to!.id} when={data[0].departureTime} className="mb-3" />
       ) : null}
 
       <ul className="space-y-2">

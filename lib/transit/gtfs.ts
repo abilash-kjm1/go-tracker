@@ -62,6 +62,12 @@ export interface DaySchedule {
   byStop: Map<string, ScheduledStopTime[]>;
 }
 
+/** Which fare zone each stop is in, and the adult single between zones, in cents. */
+interface FareTable {
+  zones: Record<string, string>;
+  prices: Record<string, Record<string, number>>;
+}
+
 export interface GtfsMeta {
   generatedAt: string;
   feedVersion: string | null;
@@ -80,6 +86,7 @@ let routesCache: TransitRoute[] | null = null;
 let routeIndexCache: Map<string, TransitRoute> | null = null;
 let metaCache: GtfsMeta | null = null;
 let linesCache: RouteLine[] | null = null;
+let faresCache: FareTable | null = null;
 const dayCache = new Map<string, DaySchedule>();
 
 export class GtfsMissingError extends Error {
@@ -458,6 +465,18 @@ export function nextDateKey(dateKey: string): string {
   return `${next.getUTCFullYear()}${String(next.getUTCMonth() + 1).padStart(2, '0')}${String(
     next.getUTCDate(),
   ).padStart(2, '0')}`;
+}
+
+/** The adult single between two stops in cents, or null if GO's feed has no price for it. */
+export async function getAdultFare(from: string, to: string): Promise<number | null> {
+  // A snapshot built before fares were kept has no such file, and that is only
+  // a missing price, not a broken timetable.
+  faresCache ??= await readJson<FareTable>('fares.json', 'fares.json').catch((err) => {
+    if (err instanceof GtfsMissingError) return { zones: {}, prices: {} };
+    throw err;
+  });
+  const { zones, prices } = faresCache;
+  return prices[zones[from]]?.[zones[to]] ?? null;
 }
 
 /** Finds a scheduled trip by GTFS trip id, or by the public trip number. */

@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { Roll } from '@/components/ui/Roll';
 import { JourneyLine } from './JourneyLine';
+import { FareCard } from '@/components/fares/FareCard';
 import { EmptyState, Skeleton } from '@/components/ui/primitives';
 import { LiveIndicator } from '@/components/ui/LiveIndicator';
 import { alightService, useActiveTrip, useWakeLock } from '@/lib/client/activeTrip';
@@ -289,6 +290,17 @@ export function MyTripScreen() {
               ? ' It works with the phone locked, and so does a change of platform.'
               : ''}
         </p>
+      ) : null}
+
+      {/* A ticket has to be in hand before boarding, so the fare is here until
+          the first leg leaves and out of the way after that. */}
+      {waiting && legIndex === 0 ? (
+        <FareCard
+          from={legs[0].boardStopId}
+          to={legs[legs.length - 1].alightStopId}
+          when={leavesAt}
+          className="mt-3"
+        />
       ) : null}
 
       {detail ? (

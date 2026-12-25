@@ -41,6 +41,7 @@ GO Transit's own app shows a timetable. This one tries to answer the questions a
 | Will I make my connection? | Connection search with real minimum-transfer buffers |
 | When do I need to leave the house? | Walk-time estimate from the rider's position to the stop |
 | Has my stop come up yet? | Trip timeline with the vehicle's live position drawn on the line |
+| What will it cost? | PRESTO and e-ticket prices side by side, and a link to GO's ticket shop with the trip filled in |
 | Will I be told while my phone is locked? | Web Push, driven by an external one-minute scheduler |
 
 ---
@@ -196,6 +197,7 @@ data/gtfs/
   meta.json              feed version, generation time, dates available
   stops.json             888 stops: id, name, code, lat, lon, modes, routeIds, wheelchair, url
   routes.json            45 routes (7 train lines, 38 bus routes) with official colours
+  fares.json             fare zone of every stop, and the adult single between zones, in cents
   schedule/YYYYMMDD.json one file per service day
 ```
 
@@ -205,6 +207,8 @@ Trip fields are single letters to keep files small — they are read on every co
 Default window is **14 days** (`--days`). The script fails loudly if the feed no longer covers today.
 
 > Because the snapshot is baked into the build, the timetable only stays current if the site is **redeployed**. A GitHub Actions workflow does this daily. `next.config.ts` traces `data/gtfs/**` into every route's serverless bundle, because pages read it directly, not just API routes.
+
+**Fares.** The feed prices the adult single only, and that matches GO's ticket shop exactly. The PRESTO, senior, youth and student discounts are not in it: they are constants in `lib/transit/fares.ts`, worked out from prices GO publishes, and need changing by hand if GO changes them.
 
 ---
 
