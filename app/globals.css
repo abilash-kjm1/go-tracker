@@ -91,6 +91,14 @@
   --board-live: #6fe0a3;
   --board-late: #ffc857;
 
+  /*
+   * The two ways to pay, told apart before a word is read: PRESTO blue, and
+   * the green GO paints its trains. Printed things, like the board, so they
+   * are the same in both themes. White on the palest part of each clears 5:1.
+   */
+  --fare-presto: linear-gradient(150deg, #1a56cf, #0b2f7a);
+  --fare-ticket: linear-gradient(150deg, #0d7a45, #064a2b);
+
   /* ---- transit status ---- */
   --status-live-bg: #d5f2e1;
   --status-live-fg: #0b5c34;

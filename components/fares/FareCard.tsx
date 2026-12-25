@@ -49,7 +49,7 @@ export function FareCard({
     `/api/transit/fare?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`,
   );
 
-  if (loading && !data) return <Skeleton className={clsx('h-[254px] rounded-2xl', className)} />;
+  if (loading && !data) return <Skeleton className={clsx('h-[274px] rounded-2xl', className)} />;
 
   const quote = data?.adultCents ? quoteFor(data.adultCents, rider) : null;
   const saving = quote ? quote.ticket - quote.presto : 0;
@@ -91,20 +91,26 @@ export function FareCard({
             </div>
           </fieldset>
 
-          {/* Drawn as a ticket torn down the middle: one trip, two ways to pay. */}
-          <div className="board relative mx-3 mt-3 grid grid-cols-2 rounded-xl" aria-live="polite">
-            <Price label="PRESTO" cents={quote.presto}>
+          {/* One trip, two ways to pay: two tickets still joined at the tear. */}
+          <div className="relative mx-3 mt-3 grid grid-cols-2 overflow-hidden rounded-2xl text-white" aria-live="polite">
+            <Price label="PRESTO" icon={<TapGlyph />} cents={quote.presto} paint="var(--fare-presto)">
               {saving > 0 ? (
-                <span className="font-semibold text-[var(--board-live)]">Save {dollars(saving)}</span>
+                <span className="rounded-full bg-[#d5f2e1] px-2 py-1 font-semibold text-[#0b5c34]">
+                  Save {dollars(saving)}
+                </span>
               ) : (
                 'Tap on and off'
               )}
             </Price>
-            <Price label="E-ticket" cents={quote.ticket} className="border-l-2 border-dashed border-[var(--board-rule)]">
+            <Price label="GO e-ticket" icon={<TicketGlyph />} cents={quote.ticket} paint="var(--fare-ticket)">
               Buy online
             </Price>
-            <Notch className="-top-2" />
-            <Notch className="-bottom-2" />
+            <span
+              aria-hidden
+              className="absolute inset-y-3 left-1/2 -translate-x-1/2 border-l-2 border-dashed border-white/55"
+            />
+            <Notch className="-top-2.5" />
+            <Notch className="-bottom-2.5" />
           </div>
         </>
       ) : (
@@ -166,22 +172,27 @@ export function FareCard({
 
 function Price({
   label,
+  icon,
   cents,
-  className,
+  paint,
   children,
 }: {
   label: string;
+  icon: React.ReactNode;
   cents: number;
-  className?: string;
+  paint: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className={clsx('px-4 py-3.5', className)}>
-      <p className="text-small font-medium text-[var(--board-muted)]">{label}</p>
-      <p className="tabular mt-1.5 font-display text-[34px] leading-none font-semibold">
+    <div className="px-4 py-4" style={{ background: paint }}>
+      <p className="flex items-center gap-1.5 text-ui font-semibold">
+        {icon}
+        {label}
+      </p>
+      <p className="tabular mt-2.5 font-display text-[38px] leading-none font-semibold">
         <Roll value={dollars(cents)} />
       </p>
-      <p className="mt-2 text-small text-[var(--board-muted)]">{children}</p>
+      <p className="mt-2.5 flex min-h-6 items-center text-small leading-none">{children}</p>
     </div>
   );
 }
@@ -191,8 +202,27 @@ function Notch({ className }: { className: string }) {
   return (
     <span
       aria-hidden
-      className={clsx('absolute left-1/2 size-4 -translate-x-1/2 rounded-full bg-[var(--bg-elevated)]', className)}
+      className={clsx('absolute left-1/2 size-5 -translate-x-1/2 rounded-full bg-[var(--bg-elevated)]', className)}
     />
+  );
+}
+
+/** A card and the waves off the reader. */
+function TapGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" aria-hidden stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      <rect x="2.5" y="6" width="11" height="12" rx="2" />
+      <path d="M17 9.2a5 5 0 0 1 0 5.6M20 6.8a9 9 0 0 1 0 10.4" />
+    </svg>
+  );
+}
+
+function TicketGlyph() {
+  return (
+    <svg viewBox="0 0 24 24" className="size-5 shrink-0" fill="none" aria-hidden stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M3 7.5h18v3a1.8 1.8 0 0 0 0 3.4v2.6H3v-2.6a1.8 1.8 0 0 0 0-3.4v-3Z" />
+      <path d="M14 10.5v3" />
+    </svg>
   );
 }
 
